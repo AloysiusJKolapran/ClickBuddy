@@ -161,6 +161,17 @@ async function listGoogleModels(apiKey: string): Promise<ModelOption[]> {
       id: m.name.replace(/^models\//, ""),
       label: m.displayName ?? m.name,
     }))
+    .sort((a, b) => parseGeminiVersion(b.id) - parseGeminiVersion(a.id))
+}
+
+// The list endpoint still returns models that generateContent then rejects
+// for newer accounts (that's exactly the "no longer available to new users"
+// error) — so put the newest version number first rather than trusting
+// whatever order the API happens to return, since that order is what
+// auto-selects the default.
+function parseGeminiVersion(id: string): number {
+  const match = id.match(/gemini-(\d+(?:\.\d+)?)/)
+  return match ? parseFloat(match[1]) : 0
 }
 
 export function listModels(provider: ProviderId, apiKey: string): Promise<ModelOption[]> {

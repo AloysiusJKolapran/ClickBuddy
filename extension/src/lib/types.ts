@@ -32,8 +32,8 @@ export const PROVIDERS: ProviderInfo[] = [
   {
     id: "google",
     label: "Gemini",
-    model: "Gemini 1.5 Pro",
-    defaultModel: "gemini-1.5-pro",
+    model: "Gemini Flash",
+    defaultModel: "gemini-3.8-flash",
     dotClassName: "bg-blue-500",
     apiKeyUrl: "https://aistudio.google.com/app/apikey",
   },
