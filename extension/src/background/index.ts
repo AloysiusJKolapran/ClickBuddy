@@ -48,6 +48,7 @@ chrome.runtime.onMessage.addListener((message: IncomingMessage, _sender, sendRes
             systemPrompt: message.systemPrompt,
             history: message.history,
             userPrompt: message.userPrompt,
+            image: message.image,
           })
           const fellBackFrom = model !== startModel ? startModel : undefined
           if (fellBackFrom) {

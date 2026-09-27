@@ -15,5 +15,9 @@ export function actionInstruction(action: QuickActionId): string {
       return "Explain the passage above in simple, plain language, as if to someone unfamiliar with the topic."
     case "notes":
       return "Extract the passage above into a short list of actionable bullet points suitable for saving as notes."
+    case "ask":
+      // Never actually sent — the sidebar opens straight to an empty,
+      // focused composer for "ask" instead of running an instruction.
+      return "Wait for the user's question."
   }
 }

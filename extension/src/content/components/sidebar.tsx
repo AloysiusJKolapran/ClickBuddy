@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import {
+  ExternalLink,
   GripVertical,
+  ImagePlus,
   Maximize2,
   MessageSquarePlus,
   Minimize2,
@@ -24,6 +26,7 @@ import {
 } from "@/hooks/use-window-frame"
 import { clearPageHighlight, locateOnPage } from "@/content/locate-on-page"
 import { generateReply, openOptionsPage } from "@/lib/messaging"
+import { fileToImageAttachment, imageFromClipboard } from "@/lib/image"
 import {
   getProviderLastUsed,
   getProviderSettings,
@@ -38,6 +41,7 @@ import {
   QUICK_ACTIONS,
   type ApiChatMessage,
   type ChatMessage,
+  type ImageAttachment,
   type ProviderId,
   type QuickActionId,
 } from "@/lib/types"
@@ -87,6 +91,8 @@ export function Sidebar({
     selectionText
   )
   const [draft, setDraft] = useState("")
+  const [attachedImage, setAttachedImage] = useState<ImageAttachment | null>(null)
+  const [imageError, setImageError] = useState<string | null>(null)
   const [isThinking, setIsThinking] = useState(false)
   const [connectedMap, setConnectedMap] = useState<Partial<Record<ProviderId, boolean>>>({})
   const [modelLabelMap, setModelLabelMap] = useState<Partial<Record<ProviderId, string>>>({})
@@ -98,6 +104,8 @@ export function Sidebar({
   const pageUrlRef = useRef(window.location.href)
   const viewportRef = useRef<HTMLDivElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
 
   const { getFrame, setFrame, reclamp, moveHandleProps, resizeHandleProps } = useWindowFrame(
     containerRef,
@@ -131,6 +139,25 @@ export function Sidebar({
     setMessages([])
     setActiveSelectionText(undefined)
     setDraft("")
+    setAttachedImage(null)
+    setImageError(null)
+  }
+
+  async function handleAttachFile(file: File | null | undefined) {
+    if (!file) return
+    setImageError(null)
+    try {
+      setAttachedImage(await fileToImageAttachment(file))
+    } catch (err) {
+      setImageError(err instanceof Error ? err.message : "Couldn't attach that image.")
+    }
+  }
+
+  function handlePaste(e: React.ClipboardEvent<HTMLTextAreaElement>) {
+    const file = imageFromClipboard(e.clipboardData.items)
+    if (!file) return
+    e.preventDefault()
+    void handleAttachFile(file)
   }
 
   // Track which providers have a saved API key — live, so saving a key from
@@ -216,13 +243,14 @@ export function Sidebar({
   const isConnected = Boolean(connectedMap[provider])
 
   const runGenerate = useCallback(
-    (userPrompt: string, history: ApiChatMessage[]) => {
+    (userPrompt: string, history: ApiChatMessage[], image?: ImageAttachment) => {
       setIsThinking(true)
       generateReply({
         provider,
         systemPrompt: buildSystemPrompt(activeSelectionText),
         history,
         userPrompt,
+        image: image ? { mimeType: image.mimeType, base64: image.base64 } : undefined,
       }).then((response) => {
         if (!response.ok) {
           setMessages((prev) => [...prev, { id: nextId(), role: "error", content: response.error }])
@@ -251,9 +279,15 @@ export function Sidebar({
   // Run the quick action that opened the sidebar — once we've restored any
   // existing history for this page and confirmed a key is connected, and
   // only once ever (it appends to whatever was restored, it doesn't replace it).
+  // "ask" is special: it opens straight to an empty, focused composer instead
+  // of running a canned instruction — the whole point is a free-form question.
   useEffect(() => {
     if (!isConnected || !isRestored || hasSeededRef.current) return
     hasSeededRef.current = true
+    if (initialAction === "ask") {
+      textareaRef.current?.focus()
+      return
+    }
     const actionLabel = QUICK_ACTIONS.find((a) => a.id === initialAction)!.label
     const priorHistory = toApiHistory(messages)
     setMessages((prev) => [...prev, { id: nextId(), role: "user", content: actionLabel }])
@@ -263,12 +297,22 @@ export function Sidebar({
 
   function handleSend() {
     const text = draft.trim()
-    if (!text || isThinking || !isConnected) return
+    if ((!text && !attachedImage) || isThinking || !isConnected) return
 
     const history = toApiHistory(messages)
-    setMessages((prev) => [...prev, { id: nextId(), role: "user", content: text }])
+    const image = attachedImage
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: nextId(),
+        role: "user",
+        content: text || "(sent an image)",
+        imageDataUrl: image?.dataUrl,
+      },
+    ])
     setDraft("")
-    runGenerate(text, history)
+    setAttachedImage(null)
+    runGenerate(text || "Describe or analyze this image.", history, image ?? undefined)
   }
 
   const activeProvider = PROVIDERS.find((p) => p.id === provider)!
@@ -425,7 +469,25 @@ export function Sidebar({
                         : "self-end bg-primary text-primary-foreground"
                     )}
                   >
+                    {message.imageDataUrl && (
+                      <img
+                        src={message.imageDataUrl}
+                        alt="Attached"
+                        className="mb-1.5 max-h-40 rounded-md object-contain"
+                      />
+                    )}
                     <Markdown content={message.content} />
+                    {message.role === "assistant" && (
+                      <a
+                        href={activeProvider.webAppUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mt-1.5 flex w-fit items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground"
+                        title={`Opens ${activeProvider.label}'s own web app in a new tab — a separate system from this API-based chat, not a continuation of it`}
+                      >
+                        Open in {activeProvider.label} <ExternalLink className="size-3" />
+                      </a>
+                    )}
                   </div>
                 )
               )}
@@ -441,25 +503,67 @@ export function Sidebar({
 
           <Separator />
 
+          {imageError && <p className="px-2.5 pt-2 text-xs text-destructive">{imageError}</p>}
+
+          {attachedImage && (
+            <div className="flex items-center gap-2 px-2.5 pt-2">
+              <img
+                src={attachedImage.dataUrl}
+                alt="Attached"
+                className="size-10 rounded-md object-cover ring-1 ring-foreground/10"
+              />
+              <span className="text-xs text-muted-foreground">Image attached</span>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                aria-label="Remove attached image"
+                onClick={() => setAttachedImage(null)}
+              >
+                <X className="size-3.5" />
+              </Button>
+            </div>
+          )}
+
           {/* Composer */}
           <div className="flex items-end gap-2 p-2.5">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => {
+                void handleAttachFile(e.target.files?.[0])
+                e.target.value = ""
+              }}
+            />
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Attach image or screenshot"
+              title="Attach an image (or just paste a screenshot)"
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <ImagePlus className="size-4" />
+            </Button>
             <Textarea
+              ref={textareaRef}
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
+              onPaste={handlePaste}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey) {
                   e.preventDefault()
                   handleSend()
                 }
               }}
-              placeholder="Ask a follow-up…"
+              placeholder="Ask a follow-up, or paste a screenshot…"
               className="max-h-24 min-h-9 resize-none text-sm"
               rows={1}
             />
             <Button
               size="icon"
               aria-label="Send"
-              disabled={!draft.trim() || isThinking}
+              disabled={(!draft.trim() && !attachedImage) || isThinking}
               onClick={handleSend}
             >
               <SendHorizontal className="size-4" />

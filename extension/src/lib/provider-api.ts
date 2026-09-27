@@ -8,6 +8,8 @@ export interface GenerateParams {
   /** Prior turns, oldest first — excludes the new user message. */
   history: ApiChatMessage[]
   userPrompt: string
+  /** Attached to this request only — history never carries images (token cost). */
+  image?: { mimeType: string; base64: string }
 }
 
 export interface ModelOption {
@@ -52,6 +54,16 @@ async function readError(res: Response): Promise<ProviderApiError> {
 }
 
 async function generateOpenAI(params: GenerateParams): Promise<string> {
+  const userContent = params.image
+    ? [
+        { type: "text", text: params.userPrompt },
+        {
+          type: "image_url",
+          image_url: { url: `data:${params.image.mimeType};base64,${params.image.base64}` },
+        },
+      ]
+    : params.userPrompt
+
   const res = await fetch("https://api.openai.com/v1/chat/completions", {
     method: "POST",
     headers: {
@@ -63,7 +75,7 @@ async function generateOpenAI(params: GenerateParams): Promise<string> {
       messages: [
         { role: "system", content: params.systemPrompt },
         ...params.history.map((m) => ({ role: m.role, content: m.content })),
-        { role: "user", content: params.userPrompt },
+        { role: "user", content: userContent },
       ],
     }),
   })
@@ -73,6 +85,16 @@ async function generateOpenAI(params: GenerateParams): Promise<string> {
 }
 
 async function generateAnthropic(params: GenerateParams): Promise<string> {
+  const userContent = params.image
+    ? [
+        {
+          type: "image",
+          source: { type: "base64", media_type: params.image.mimeType, data: params.image.base64 },
+        },
+        { type: "text", text: params.userPrompt },
+      ]
+    : params.userPrompt
+
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: {
@@ -88,7 +110,7 @@ async function generateAnthropic(params: GenerateParams): Promise<string> {
       system: params.systemPrompt,
       messages: [
         ...params.history.map((m) => ({ role: m.role, content: m.content })),
-        { role: "user", content: params.userPrompt },
+        { role: "user", content: userContent },
       ],
     }),
   })
@@ -98,6 +120,13 @@ async function generateAnthropic(params: GenerateParams): Promise<string> {
 }
 
 async function generateGoogle(params: GenerateParams): Promise<string> {
+  const userParts: Array<{ text?: string; inline_data?: { mime_type: string; data: string } }> = [
+    { text: params.userPrompt },
+  ]
+  if (params.image) {
+    userParts.push({ inline_data: { mime_type: params.image.mimeType, data: params.image.base64 } })
+  }
+
   const res = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${params.model}:generateContent?key=${params.apiKey}`,
     {
@@ -110,7 +139,7 @@ async function generateGoogle(params: GenerateParams): Promise<string> {
             role: m.role === "assistant" ? "model" : "user",
             parts: [{ text: m.content }],
           })),
-          { role: "user", parts: [{ text: params.userPrompt }] },
+          { role: "user", parts: userParts },
         ],
       }),
     }

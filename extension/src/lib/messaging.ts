@@ -6,6 +6,8 @@ export interface GenerateMessage {
   systemPrompt: string
   history: ApiChatMessage[]
   userPrompt: string
+  /** Attached to this request only — never replayed as part of `history` on later turns. */
+  image?: { mimeType: string; base64: string }
 }
 
 export interface OpenOptionsMessage {

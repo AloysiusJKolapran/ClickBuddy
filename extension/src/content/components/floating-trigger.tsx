@@ -1,4 +1,4 @@
-import { Sparkles, AlignLeft, Lightbulb, StickyNote } from "lucide-react"
+import { Sparkles, AlignLeft, Lightbulb, StickyNote, MessageCircleQuestion } from "lucide-react"
 import {
   Popover,
   PopoverContent,
@@ -11,6 +11,7 @@ const ACTION_ICONS: Record<QuickActionId, typeof AlignLeft> = {
   summarize: AlignLeft,
   explain: Lightbulb,
   notes: StickyNote,
+  ask: MessageCircleQuestion,
 }
 
 export function FloatingTrigger({
