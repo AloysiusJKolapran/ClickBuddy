@@ -15,12 +15,32 @@ export interface ModelOption {
   label: string
 }
 
-async function readErrorMessage(res: Response): Promise<string> {
+/** Carries the HTTP status so callers can tell an overloaded/rate-limited
+ * model (worth retrying on a different model) apart from e.g. a bad key. */
+export class ProviderApiError extends Error {
+  status: number
+  constructor(message: string, status: number) {
+    super(message)
+    this.name = "ProviderApiError"
+    this.status = status
+  }
+}
+
+const OVERLOAD_STATUS = new Set([429, 500, 502, 503, 504, 529])
+const OVERLOAD_MESSAGE = /overloaded?|high demand|capacity|unavailable|rate.?limit|try again/i
+
+export function isRetryableOverload(error: unknown): boolean {
+  if (!(error instanceof ProviderApiError)) return false
+  return OVERLOAD_STATUS.has(error.status) || OVERLOAD_MESSAGE.test(error.message)
+}
+
+async function readError(res: Response): Promise<ProviderApiError> {
   try {
     const data = await res.json()
-    return data?.error?.message || data?.error || `Request failed (${res.status})`
+    const message = data?.error?.message || data?.error || `Request failed (${res.status})`
+    return new ProviderApiError(message, res.status)
   } catch {
-    return `Request failed (${res.status} ${res.statusText})`
+    return new ProviderApiError(`Request failed (${res.status} ${res.statusText})`, res.status)
   }
 }
 
@@ -40,7 +60,7 @@ async function generateOpenAI(params: GenerateParams): Promise<string> {
       ],
     }),
   })
-  if (!res.ok) throw new Error(await readErrorMessage(res))
+  if (!res.ok) throw await readError(res)
   const data = await res.json()
   return data.choices?.[0]?.message?.content ?? ""
 }
@@ -65,7 +85,7 @@ async function generateAnthropic(params: GenerateParams): Promise<string> {
       ],
     }),
   })
-  if (!res.ok) throw new Error(await readErrorMessage(res))
+  if (!res.ok) throw await readError(res)
   const data = await res.json()
   return data.content?.map((block: { text?: string }) => block.text ?? "").join("") ?? ""
 }
@@ -88,7 +108,7 @@ async function generateGoogle(params: GenerateParams): Promise<string> {
       }),
     }
   )
-  if (!res.ok) throw new Error(await readErrorMessage(res))
+  if (!res.ok) throw await readError(res)
   const data = await res.json()
   return (
     data.candidates?.[0]?.content?.parts
@@ -116,7 +136,7 @@ async function listOpenAIModels(apiKey: string): Promise<ModelOption[]> {
   const res = await fetch("https://api.openai.com/v1/models", {
     headers: { Authorization: `Bearer ${apiKey}` },
   })
-  if (!res.ok) throw new Error(await readErrorMessage(res))
+  if (!res.ok) throw await readError(res)
   const data = await res.json()
   const CHAT_MODEL = /^(gpt-|o\d|chatgpt)/i
   const EXCLUDE = /embedding|whisper|tts|dall-e|moderation|audio|realtime|transcribe|image/i
@@ -135,7 +155,7 @@ async function listAnthropicModels(apiKey: string): Promise<ModelOption[]> {
       "anthropic-dangerous-direct-browser-access": "true",
     },
   })
-  if (!res.ok) throw new Error(await readErrorMessage(res))
+  if (!res.ok) throw await readError(res)
   const data = await res.json()
   return (data.data as Array<{ id: string; display_name?: string }>).map((m) => ({
     id: m.id,
@@ -147,7 +167,7 @@ async function listGoogleModels(apiKey: string): Promise<ModelOption[]> {
   const res = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey}`
   )
-  if (!res.ok) throw new Error(await readErrorMessage(res))
+  if (!res.ok) throw await readError(res)
   const data = await res.json()
   return (
     data.models as Array<{

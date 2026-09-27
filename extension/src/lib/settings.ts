@@ -4,6 +4,8 @@ export interface ProviderConfig {
   apiKey: string
   /** Model id chosen from that provider's live model list; falls back to a default if unset. */
   model?: string
+  /** The full fetched model list, in preferred order — used to fall back to another model when the chosen one is overloaded. */
+  modelChain?: string[]
 }
 
 export type ProviderSettings = Partial<Record<ProviderId, ProviderConfig>>
@@ -11,6 +13,7 @@ export type ProviderSettings = Partial<Record<ProviderId, ProviderConfig>>
 // chrome.storage.local (not .sync) so keys never leave this device via
 // Chrome's account sync.
 const STORAGE_KEY = "clickbuddy:providerSettings"
+const LAST_PROVIDER_KEY = "clickbuddy:lastProvider"
 
 export function getProviderSettings(): Promise<ProviderSettings> {
   return new Promise((resolve) => {
@@ -33,6 +36,14 @@ export async function getEffectiveModel(provider: ProviderId): Promise<string> {
   return config?.model || PROVIDERS.find((p) => p.id === provider)!.defaultModel
 }
 
+/** Ordered candidates to try, starting with the effective model, for falling back off an overloaded one. */
+export async function getModelChain(provider: ProviderId): Promise<string[]> {
+  const config = await getProviderConfig(provider)
+  const effective = config?.model || PROVIDERS.find((p) => p.id === provider)!.defaultModel
+  const chain = config?.modelChain?.length ? config.modelChain : [effective]
+  return [effective, ...chain.filter((id) => id !== effective)]
+}
+
 export async function setProviderConfig(
   provider: ProviderId,
   config: ProviderConfig
@@ -40,7 +51,11 @@ export async function setProviderConfig(
   const settings = await getProviderSettings()
   const next: ProviderSettings = { ...settings }
   if (config.apiKey.trim()) {
-    next[provider] = { apiKey: config.apiKey.trim(), model: config.model }
+    next[provider] = {
+      apiKey: config.apiKey.trim(),
+      model: config.model,
+      modelChain: config.modelChain,
+    }
   } else {
     delete next[provider]
   }
@@ -59,4 +74,19 @@ export function onProviderSettingsChanged(
   }
   chrome.storage.onChanged.addListener(listener)
   return () => chrome.storage.onChanged.removeListener(listener)
+}
+
+/** Which provider was last actively used, anywhere — the fallback default for a page with no chat of its own yet. */
+export function getLastProvider(): Promise<ProviderId | undefined> {
+  return new Promise((resolve) => {
+    chrome.storage.local.get(LAST_PROVIDER_KEY, (result) => {
+      resolve(result[LAST_PROVIDER_KEY] as ProviderId | undefined)
+    })
+  })
+}
+
+export function setLastProvider(provider: ProviderId): Promise<void> {
+  return new Promise((resolve) => {
+    chrome.storage.local.set({ [LAST_PROVIDER_KEY]: provider }, () => resolve())
+  })
 }

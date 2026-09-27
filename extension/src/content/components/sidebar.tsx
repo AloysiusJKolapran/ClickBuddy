@@ -9,7 +9,13 @@ import { ConnectProviderPrompt } from "@/content/components/connect-provider-pro
 import { useDraggable } from "@/hooks/use-draggable"
 import { useResizable } from "@/hooks/use-resizable"
 import { generateReply } from "@/lib/messaging"
-import { getProviderSettings, onProviderSettingsChanged } from "@/lib/settings"
+import {
+  getLastProvider,
+  getProviderSettings,
+  onProviderSettingsChanged,
+  setLastProvider,
+} from "@/lib/settings"
+import { getPageChat, savePageChat } from "@/lib/page-chats"
 import { actionInstruction, buildSystemPrompt } from "@/lib/prompts"
 import {
   PROVIDERS,
@@ -25,6 +31,14 @@ let messageId = 0
 function nextId() {
   messageId += 1
   return `msg-${messageId}`
+}
+
+function toApiHistory(messages: ChatMessage[]): ApiChatMessage[] {
+  return messages
+    .filter((m): m is ChatMessage & { role: "user" | "assistant" } =>
+      m.role === "user" || m.role === "assistant"
+    )
+    .map((m) => ({ role: m.role, content: m.content }))
 }
 
 const DEFAULT_SIZE = { width: 380, height: 520 }
@@ -44,7 +58,10 @@ export function Sidebar({
   const [isThinking, setIsThinking] = useState(false)
   const [connectedMap, setConnectedMap] = useState<Partial<Record<ProviderId, boolean>>>({})
   const [modelLabelMap, setModelLabelMap] = useState<Partial<Record<ProviderId, string>>>({})
+  const [currentModel, setCurrentModel] = useState<string | undefined>()
+  const [isRestored, setIsRestored] = useState(false)
   const hasSeededRef = useRef(false)
+  const pageUrlRef = useRef(window.location.href)
   const viewportRef = useRef<HTMLDivElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
 
@@ -85,6 +102,36 @@ export function Sidebar({
     }
   }, [])
 
+  // Restore this page's own conversation if it has one; otherwise default to
+  // whichever provider was last used anywhere. Gates the seeding effect below
+  // so the new quick action appends to real history instead of racing it.
+  useEffect(() => {
+    let cancelled = false
+    Promise.all([getPageChat(pageUrlRef.current), getLastProvider()]).then(
+      ([pageChat, lastProvider]) => {
+        if (cancelled) return
+        if (pageChat) {
+          setProvider(pageChat.provider)
+          setMessages(pageChat.messages)
+        } else if (lastProvider) {
+          setProvider(lastProvider)
+        }
+        setIsRestored(true)
+      }
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  // Persist this page's conversation (and the global "last used" provider)
+  // whenever either changes, so reopening the sidebar here continues it.
+  useEffect(() => {
+    if (!isRestored) return
+    savePageChat(pageUrlRef.current, { provider, messages })
+    setLastProvider(provider)
+  }, [isRestored, provider, messages])
+
   useEffect(() => {
     viewportRef.current?.scrollTo({ top: viewportRef.current.scrollHeight, behavior: "smooth" })
   }, [messages, isThinking])
@@ -108,43 +155,55 @@ export function Sidebar({
         history,
         userPrompt,
       }).then((response) => {
-        setMessages((prev) => [
-          ...prev,
-          response.ok
-            ? { id: nextId(), role: "assistant", content: response.text }
-            : { id: nextId(), role: "error", content: response.error },
-        ])
+        if (!response.ok) {
+          setMessages((prev) => [...prev, { id: nextId(), role: "error", content: response.error }])
+          setIsThinking(false)
+          return
+        }
+        setCurrentModel(response.modelUsed)
+        setMessages((prev) => {
+          const next = [...prev]
+          if (response.fellBackFrom) {
+            next.push({
+              id: nextId(),
+              role: "system",
+              content: `${response.fellBackFrom} was busy — switched to ${response.modelUsed}.`,
+            })
+          }
+          next.push({ id: nextId(), role: "assistant", content: response.text })
+          return next
+        })
         setIsThinking(false)
       })
     },
     [provider, selectionText]
   )
 
-  // Run the quick action that opened the sidebar — once we've confirmed a
-  // key is connected, and only once ever.
+  // Run the quick action that opened the sidebar — once we've restored any
+  // existing history for this page and confirmed a key is connected, and
+  // only once ever (it appends to whatever was restored, it doesn't replace it).
   useEffect(() => {
-    if (!isConnected || hasSeededRef.current) return
+    if (!isConnected || !isRestored || hasSeededRef.current) return
     hasSeededRef.current = true
     const actionLabel = QUICK_ACTIONS.find((a) => a.id === initialAction)!.label
-    setMessages([{ id: nextId(), role: "user", content: actionLabel }])
-    runGenerate(actionInstruction(initialAction), [])
+    const priorHistory = toApiHistory(messages)
+    setMessages((prev) => [...prev, { id: nextId(), role: "user", content: actionLabel }])
+    runGenerate(actionInstruction(initialAction), priorHistory)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isConnected])
+  }, [isConnected, isRestored])
 
   function handleSend() {
     const text = draft.trim()
     if (!text || isThinking || !isConnected) return
 
-    const history: ApiChatMessage[] = messages
-      .filter((m): m is ChatMessage & { role: "user" | "assistant" } => m.role !== "error")
-      .map((m) => ({ role: m.role, content: m.content }))
-
+    const history = toApiHistory(messages)
     setMessages((prev) => [...prev, { id: nextId(), role: "user", content: text }])
     setDraft("")
     runGenerate(text, history)
   }
 
   const activeProvider = PROVIDERS.find((p) => p.id === provider)!
+  const displayModel = currentModel ?? modelLabelMap[provider] ?? activeProvider.model
 
   return (
     <div
@@ -191,6 +250,12 @@ export function Sidebar({
         </div>
       </div>
 
+      {/* Model name, always visible up top — updates live if a fallback happens */}
+      <div className="flex items-center gap-1.5 px-3 pb-2 text-xs text-muted-foreground">
+        <span className={cn("size-1.5 rounded-full", activeProvider.dotClassName)} />
+        Using {displayModel}
+      </div>
+
       <Separator />
 
       {/* Pinned selection context */}
@@ -208,20 +273,29 @@ export function Sidebar({
           {/* Conversation */}
           <ScrollArea className="flex-1">
             <div ref={viewportRef} className="flex flex-col gap-2.5 p-3">
-              {messages.map((message) => (
-                <div
-                  key={message.id}
-                  className={cn(
-                    "max-w-[85%] rounded-lg px-3 py-2 text-sm whitespace-pre-wrap",
-                    message.role === "assistant" && "self-start bg-muted text-foreground",
-                    message.role === "user" && "self-end bg-primary text-primary-foreground",
-                    message.role === "error" &&
-                      "self-start bg-destructive/10 text-destructive"
-                  )}
-                >
-                  {message.content}
-                </div>
-              ))}
+              {messages.map((message) =>
+                message.role === "system" ? (
+                  <div
+                    key={message.id}
+                    className="self-center rounded-full bg-muted px-2.5 py-1 text-[11px] text-muted-foreground"
+                  >
+                    {message.content}
+                  </div>
+                ) : (
+                  <div
+                    key={message.id}
+                    className={cn(
+                      "max-w-[85%] rounded-lg px-3 py-2 text-sm whitespace-pre-wrap",
+                      message.role === "assistant" && "self-start bg-muted text-foreground",
+                      message.role === "user" && "self-end bg-primary text-primary-foreground",
+                      message.role === "error" &&
+                        "self-start bg-destructive/10 text-destructive"
+                    )}
+                  >
+                    {message.content}
+                  </div>
+                )
+              )}
               {isThinking && (
                 <div className="flex w-fit items-center gap-1 self-start rounded-lg bg-muted px-3 py-2">
                   <span className="size-1.5 animate-bounce rounded-full bg-muted-foreground [animation-delay:-0.3s]" />

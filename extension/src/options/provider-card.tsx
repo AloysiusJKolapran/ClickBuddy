@@ -49,7 +49,11 @@ export function ProviderCard({ provider }: { provider: ProviderInfo }) {
         ? selectedModel
         : (fetched[0]?.id ?? "")
       setSelectedModel(nextModel)
-      await setProviderConfig(provider.id, { apiKey: trimmed, model: nextModel || undefined })
+      await setProviderConfig(provider.id, {
+        apiKey: trimmed,
+        model: nextModel || undefined,
+        modelChain: fetched.map((m) => m.id),
+      })
       setStatus("saved")
       window.setTimeout(() => setStatus((s) => (s === "saved" ? "idle" : s)), 1500)
     } catch (err) {
@@ -61,7 +65,11 @@ export function ProviderCard({ provider }: { provider: ProviderInfo }) {
   async function handleModelChange(modelId: string) {
     setSelectedModel(modelId)
     if (apiKey.trim()) {
-      await setProviderConfig(provider.id, { apiKey: apiKey.trim(), model: modelId })
+      await setProviderConfig(provider.id, {
+        apiKey: apiKey.trim(),
+        model: modelId,
+        modelChain: models.map((m) => m.id),
+      })
     }
   }
 

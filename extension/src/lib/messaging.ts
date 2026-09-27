@@ -12,7 +12,9 @@ export interface OpenOptionsMessage {
   type: "open-options"
 }
 
-export type GenerateResponse = { ok: true; text: string } | { ok: false; error: string }
+export type GenerateResponse =
+  | { ok: true; text: string; modelUsed: string; fellBackFrom?: string }
+  | { ok: false; error: string }
 
 /**
  * Content-script side: `chrome.runtime.openOptionsPage()` isn't part of the

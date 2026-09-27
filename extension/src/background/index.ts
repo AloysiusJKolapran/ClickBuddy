@@ -1,5 +1,5 @@
-import { getEffectiveModel, getProviderConfig } from "@/lib/settings"
-import { generateWithProvider } from "@/lib/provider-api"
+import { getModelChain, getProviderConfig } from "@/lib/settings"
+import { generateWithProvider, isRetryableOverload } from "@/lib/provider-api"
 import type {
   GenerateMessage,
   GenerateResponse,
@@ -7,6 +7,8 @@ import type {
 } from "@/lib/messaging"
 
 type IncomingMessage = GenerateMessage | OpenOptionsMessage
+
+const MAX_FALLBACK_ATTEMPTS = 4
 
 // Provider API calls happen here (not in the content script) so the raw key
 // only ever exists in extension storage + this worker's memory, never in a
@@ -29,16 +31,41 @@ chrome.runtime.onMessage.addListener((message: IncomingMessage, _sender, sendRes
         sendResponse(response)
         return
       }
-      const model = await getEffectiveModel(message.provider)
-      const text = await generateWithProvider({
-        provider: message.provider,
-        apiKey: config.apiKey,
-        model,
-        systemPrompt: message.systemPrompt,
-        history: message.history,
-        userPrompt: message.userPrompt,
-      })
-      const response: GenerateResponse = { ok: true, text }
+
+      const chain = (await getModelChain(message.provider)).slice(0, MAX_FALLBACK_ATTEMPTS)
+      const startModel = chain[0]
+      let lastError: unknown
+
+      for (const model of chain) {
+        try {
+          const text = await generateWithProvider({
+            provider: message.provider,
+            apiKey: config.apiKey,
+            model,
+            systemPrompt: message.systemPrompt,
+            history: message.history,
+            userPrompt: message.userPrompt,
+          })
+          const response: GenerateResponse = {
+            ok: true,
+            text,
+            modelUsed: model,
+            fellBackFrom: model !== startModel ? startModel : undefined,
+          }
+          sendResponse(response)
+          return
+        } catch (error) {
+          lastError = error
+          // Only keep trying other models for "busy"/overloaded-style errors —
+          // a bad key or malformed request will fail identically every time.
+          if (!isRetryableOverload(error)) break
+        }
+      }
+
+      const response: GenerateResponse = {
+        ok: false,
+        error: lastError instanceof Error ? lastError.message : "Request failed",
+      }
       sendResponse(response)
     })
     .catch((error: unknown) => {

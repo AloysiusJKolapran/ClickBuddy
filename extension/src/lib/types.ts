@@ -67,7 +67,7 @@ export const QUICK_ACTIONS: QuickActionInfo[] = [
 
 export interface ChatMessage {
   id: string
-  role: "user" | "assistant" | "error"
+  role: "user" | "assistant" | "error" | "system"
   content: string
 }
 
