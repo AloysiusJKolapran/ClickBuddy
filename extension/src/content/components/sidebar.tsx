@@ -27,6 +27,7 @@ import {
 import { clearPageHighlight, locateOnPage } from "@/content/locate-on-page"
 import { generateReply, openOptionsPage } from "@/lib/messaging"
 import { fileToImageAttachment, imageFromClipboard } from "@/lib/image"
+import { BRAND_ICON_URL } from "@/lib/brand"
 import {
   getProviderLastUsed,
   getProviderSettings,
@@ -433,7 +434,7 @@ export function Sidebar({
           className="flex min-w-0 flex-1 cursor-grab items-center gap-1.5 self-stretch font-medium active:cursor-grabbing"
           {...moveHandleProps}
         >
-          <Sparkles className="size-4 shrink-0 text-primary" />
+          <img src={BRAND_ICON_URL} alt="" className="size-4 shrink-0" />
           <span className="truncate">ClickBuddy</span>
         </div>
         <div className="flex shrink-0 items-center gap-1">

@@ -1,10 +1,11 @@
 import { StrictMode, useEffect, useState } from "react"
 import { createRoot } from "react-dom/client"
 import "./index.css"
-import { MessageCircleQuestion, Sparkles } from "lucide-react"
+import { MessageCircleQuestion } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { sendOpenAsk, openOptionsPage } from "@/lib/messaging"
 import { getRecentPageChats, reopenChat, relativeTime, type PageChat } from "@/lib/chat-history"
+import { BRAND_ICON_URL } from "@/lib/brand"
 import { PROVIDERS } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
@@ -49,7 +50,7 @@ function Popup() {
   return (
     <div className="flex w-80 flex-col gap-3 p-4">
       <div className="flex items-center gap-1.5 font-medium">
-        <Sparkles className="size-4 text-primary" />
+        <img src={BRAND_ICON_URL} alt="" className="size-5" />
         ClickBuddy
       </div>
       <p className="text-sm text-muted-foreground">

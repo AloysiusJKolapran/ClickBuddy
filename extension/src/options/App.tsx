@@ -1,12 +1,12 @@
-import { Sparkles } from "lucide-react"
 import { ProviderCard } from "@/options/provider-card"
+import { BRAND_ICON_URL } from "@/lib/brand"
 import { PROVIDERS } from "@/lib/types"
 
 export function App() {
   return (
     <div className="mx-auto flex max-w-lg flex-col gap-6 p-8">
       <div className="flex items-center gap-2 text-lg font-medium">
-        <Sparkles className="size-5 text-primary" />
+        <img src={BRAND_ICON_URL} alt="" className="size-6" />
         ClickBuddy Settings
       </div>
       <p className="text-sm text-muted-foreground">

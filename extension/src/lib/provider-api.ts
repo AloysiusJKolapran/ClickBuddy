@@ -120,8 +120,28 @@ async function generateAnthropic(params: GenerateParams): Promise<string> {
 }
 
 async function generateGoogle(params: GenerateParams): Promise<string> {
+  // Which Gemini models reject `systemInstruction` and/or multi-turn
+  // `contents` ("Developer instruction"/"Multiturn chat is not enabled for
+  // this model") has changed more than once and isn't reliably predictable
+  // from the model list ahead of time. Sidestepping both fields entirely —
+  // folding the system prompt, prior turns, and the new message into one
+  // flat block of text sent as a single user turn — is the one request
+  // shape every model that can answer a prompt at all is able to handle,
+  // so this class of error should no longer be possible regardless of
+  // which model ends up being used.
+  const transcript = params.history
+    .map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${m.content}`)
+    .join("\n\n")
+  const promptText = [
+    params.systemPrompt,
+    transcript && `Conversation so far:\n\n${transcript}`,
+    `User: ${params.userPrompt}`,
+  ]
+    .filter(Boolean)
+    .join("\n\n")
+
   const userParts: Array<{ text?: string; inline_data?: { mime_type: string; data: string } }> = [
-    { text: params.userPrompt },
+    { text: promptText },
   ]
   if (params.image) {
     userParts.push({ inline_data: { mime_type: params.image.mimeType, data: params.image.base64 } })
@@ -133,14 +153,7 @@ async function generateGoogle(params: GenerateParams): Promise<string> {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        systemInstruction: { parts: [{ text: params.systemPrompt }] },
-        contents: [
-          ...params.history.map((m) => ({
-            role: m.role === "assistant" ? "model" : "user",
-            parts: [{ text: m.content }],
-          })),
-          { role: "user", parts: userParts },
-        ],
+        contents: [{ role: "user", parts: userParts }],
       }),
     }
   )
