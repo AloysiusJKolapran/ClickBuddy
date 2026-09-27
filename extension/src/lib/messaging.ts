@@ -33,19 +33,24 @@ export function openOptionsPage() {
 }
 
 /**
- * Popup-side: tells the active tab's content script to open the sidebar
- * straight to an empty, focused composer — no text selection needed. Silently
- * does nothing on a tab with no content script (chrome:// pages, the Web
- * Store, etc.) since there's nothing there to open.
+ * Tells a tab's content script to open the sidebar — based on whatever's
+ * currently selected there, or a blank composer if nothing is. Used from
+ * both the popup's "Ask ClickBuddy" button and the keyboard shortcut.
+ * Silently does nothing on a tab with no content script (chrome:// pages,
+ * the Web Store, etc.) since there's nothing there to open.
  */
-export function openAskInActiveTab() {
+export function sendOpenAskToTab(tabId: number) {
+  const message: OpenAskMessage = { type: "open-ask" }
+  chrome.tabs.sendMessage(tabId, message, () => {
+    void chrome.runtime.lastError // swallow "Receiving end does not exist"
+  })
+}
+
+/** Same as `sendOpenAskToTab`, targeting whichever tab is currently active/focused. */
+export function sendOpenAsk() {
   chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
     const tabId = tabs[0]?.id
-    if (tabId === undefined) return
-    const message: OpenAskMessage = { type: "open-ask" }
-    chrome.tabs.sendMessage(tabId, message, () => {
-      void chrome.runtime.lastError // swallow "Receiving end does not exist"
-    })
+    if (tabId !== undefined) sendOpenAskToTab(tabId)
   })
 }
 

@@ -4,6 +4,9 @@ export interface PageChat {
   provider: ProviderId
   messages: ChatMessage[]
   updatedAt: number
+  /** The page's actual URL (not the normalized key) and title, for the popup's chat-history list and for matching/reopening a tab. */
+  url: string
+  title: string
 }
 
 type PageChats = Record<string, PageChat>
@@ -31,6 +34,12 @@ function getAll(): Promise<PageChats> {
   })
 }
 
+/** Sorted newest-first — what the popup's chat-history list shows. */
+export async function getRecentPageChats(): Promise<PageChat[]> {
+  const all = await getAll()
+  return Object.values(all).sort((a, b) => b.updatedAt - a.updatedAt)
+}
+
 export async function getPageChat(url: string): Promise<PageChat | undefined> {
   const all = await getAll()
   return all[pageKey(url)]
@@ -38,11 +47,12 @@ export async function getPageChat(url: string): Promise<PageChat | undefined> {
 
 export async function savePageChat(
   url: string,
-  chat: Omit<PageChat, "updatedAt">
+  title: string,
+  chat: Omit<PageChat, "updatedAt" | "url" | "title">
 ): Promise<void> {
   const all = await getAll()
   const key = pageKey(url)
-  const next: PageChats = { ...all, [key]: { ...chat, updatedAt: Date.now() } }
+  const next: PageChats = { ...all, [key]: { ...chat, url, title, updatedAt: Date.now() } }
 
   const keys = Object.keys(next)
   if (keys.length > MAX_PAGE_CHATS) {

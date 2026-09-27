@@ -1,5 +1,6 @@
 import { getModelChain, getProviderConfig, promoteEffectiveModel } from "@/lib/settings"
 import { generateWithProvider, isRetryableOnAnotherModel } from "@/lib/provider-api"
+import { sendOpenAsk } from "@/lib/messaging"
 import type {
   GenerateMessage,
   GenerateResponse,
@@ -7,6 +8,15 @@ import type {
 } from "@/lib/messaging"
 
 type IncomingMessage = GenerateMessage | OpenOptionsMessage
+
+// The keyboard shortcut set in the manifest (rebindable at
+// chrome://extensions/shortcuts) — same "open ClickBuddy" the popup button
+// triggers, just from the keyboard. Commands fire with the same "was a
+// direct user action" standing as a toolbar-icon click, so activeTab covers
+// messaging the tab that was focused when the shortcut was pressed.
+chrome.commands.onCommand.addListener((command) => {
+  if (command === "open-chat") sendOpenAsk()
+})
 
 // Generous on purpose: each attempt is cheap, and giving up early on a long
 // model list (some of which may still turn out not to support system

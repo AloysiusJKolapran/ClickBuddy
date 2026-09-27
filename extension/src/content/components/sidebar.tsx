@@ -3,10 +3,8 @@ import {
   ExternalLink,
   GripVertical,
   ImagePlus,
-  Maximize2,
   MessageSquarePlus,
   Minimize2,
-  Minus,
   Quote,
   Settings,
   SendHorizontal,
@@ -22,6 +20,7 @@ import { Markdown } from "@/content/components/markdown"
 import {
   defaultBottomRightFrame,
   useWindowFrame,
+  NORMAL_MIN_SIZE,
   type Frame,
   type ResizeDirection,
 } from "@/hooks/use-window-frame"
@@ -63,8 +62,7 @@ function toApiHistory(messages: ChatMessage[]): ApiChatMessage[] {
 }
 
 const DEFAULT_SIZE = { width: 380, height: 520 }
-const EXPANDED_MARGIN = 48
-const PILL_SIZE = 56
+const PILL_SIZE = 48
 
 const RESIZE_HANDLES: { direction: ResizeDirection; className: string; cursor: string }[] = [
   { direction: "n", className: "inset-x-3 top-0 h-1.5 w-auto", cursor: "cursor-ns-resize" },
@@ -101,11 +99,10 @@ export function Sidebar({
   const [modelLabelMap, setModelLabelMap] = useState<Partial<Record<ProviderId, string>>>({})
   const [currentModel, setCurrentModel] = useState<string | undefined>()
   const [isRestored, setIsRestored] = useState(false)
-  const [isExpanded, setIsExpanded] = useState(false)
   const [isMinimized, setIsMinimized] = useState(false)
   const hasSeededRef = useRef(false)
-  const preExpandFrameRef = useRef<Frame | null>(null)
   const preMinimizeFrameRef = useRef<Frame | null>(null)
+  const pillDragStartRef = useRef<{ x: number; y: number } | null>(null)
   const pageUrlRef = useRef(window.location.href)
   const viewportRef = useRef<HTMLDivElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
@@ -123,34 +120,28 @@ export function Sidebar({
     return () => window.removeEventListener("resize", reclamp)
   }, [reclamp])
 
-  function toggleExpand() {
-    if (isExpanded) {
-      setFrame(preExpandFrameRef.current ?? defaultBottomRightFrame(DEFAULT_SIZE))
-    } else {
-      preExpandFrameRef.current = getFrame()
-      const current = getFrame()
-      setFrame({
-        x: current.x,
-        y: current.y,
-        width: Math.min(760, window.innerWidth - EXPANDED_MARGIN),
-        height: Math.min(880, window.innerHeight - EXPANDED_MARGIN),
-      })
-    }
-    setIsExpanded((prev) => !prev)
-  }
-
   function toggleMinimize() {
     if (isMinimized) {
-      setFrame(preMinimizeFrameRef.current ?? defaultBottomRightFrame(DEFAULT_SIZE))
+      // Restore at wherever the pill currently is (it may have been
+      // dragged), keeping the size remembered from before minimizing.
+      const pillFrame = getFrame()
+      const restoreSize = preMinimizeFrameRef.current ?? DEFAULT_SIZE
+      setFrame(
+        { x: pillFrame.x, y: pillFrame.y, width: restoreSize.width, height: restoreSize.height },
+        { minSize: NORMAL_MIN_SIZE }
+      )
     } else {
       preMinimizeFrameRef.current = getFrame()
       const current = getFrame()
-      setFrame({
-        x: current.x + current.width - PILL_SIZE,
-        y: current.y + current.height - PILL_SIZE,
-        width: PILL_SIZE,
-        height: PILL_SIZE,
-      })
+      setFrame(
+        {
+          x: current.x + current.width - PILL_SIZE,
+          y: current.y + current.height - PILL_SIZE,
+          width: PILL_SIZE,
+          height: PILL_SIZE,
+        },
+        { minSize: { width: PILL_SIZE, height: PILL_SIZE } }
+      )
     }
     setIsMinimized((prev) => !prev)
   }
@@ -263,7 +254,7 @@ export function Sidebar({
   // whenever either changes, so reopening the sidebar here continues it.
   useEffect(() => {
     if (!isRestored) return
-    savePageChat(pageUrlRef.current, { provider, messages })
+    savePageChat(pageUrlRef.current, document.title || pageUrlRef.current, { provider, messages })
     markProviderUsed(provider)
   }, [isRestored, provider, messages])
 
@@ -364,20 +355,36 @@ export function Sidebar({
   const frame = getFrame()
 
   // Minimized: the conversation and position/size memory all stay alive in
-  // this same component (just a small clickable restore bubble instead of
+  // this same component (just a small draggable restore bubble instead of
   // the full window) — unlike Close, which actually ends the session.
   if (isMinimized) {
+    const handlePillPointerDown = (e: React.PointerEvent<HTMLElement>) => {
+      pillDragStartRef.current = { x: e.clientX, y: e.clientY }
+      moveHandleProps.onPointerDown(e)
+    }
+    const handlePillPointerUp = (e: React.PointerEvent<HTMLElement>) => {
+      const start = pillDragStartRef.current
+      pillDragStartRef.current = null
+      moveHandleProps.onPointerUp(e)
+      // Anything past a tiny wiggle counts as a drag, not a click-to-restore.
+      if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 6) {
+        toggleMinimize()
+      }
+    }
+
     return (
       <div
         ref={containerRef}
         role="button"
         tabIndex={0}
         aria-label="Restore ClickBuddy"
-        title="Restore ClickBuddy"
-        onClick={toggleMinimize}
+        title="Drag to move, click to restore"
+        onPointerDown={handlePillPointerDown}
+        onPointerMove={moveHandleProps.onPointerMove}
+        onPointerUp={handlePillPointerUp}
         onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && toggleMinimize()}
         className={cn(
-          "fixed z-50 flex cursor-pointer items-center justify-center rounded-full",
+          "fixed z-50 flex cursor-grab items-center justify-center rounded-full active:cursor-grabbing",
           "bg-primary text-primary-foreground shadow-2xl ring-1 ring-foreground/10",
           "transition-transform duration-150 hover:scale-105",
           "animate-in fade-in-0 zoom-in-95"
@@ -388,10 +395,11 @@ export function Sidebar({
           transform: `translate(${frame.x}px, ${frame.y}px)`,
           width: frame.width,
           height: frame.height,
+          touchAction: "none",
         }}
         data-clickbuddy-ignore
       >
-        <Sparkles className="size-6" />
+        <Sparkles className="size-5" />
       </div>
     )
   }
@@ -447,20 +455,11 @@ export function Sidebar({
           <Button
             variant="ghost"
             size="icon-sm"
-            aria-label={isExpanded ? "Collapse" : "Expand"}
-            title={isExpanded ? "Collapse" : "Expand"}
-            onClick={toggleExpand}
-          >
-            {isExpanded ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon-sm"
             aria-label="Minimize"
-            title="Minimize (keeps this chat — click the bubble to bring it back)"
+            title="Minimize (keeps this chat — drag or click the bubble to bring it back)"
             onClick={toggleMinimize}
           >
-            <Minus className="size-4" />
+            <Minimize2 className="size-4" />
           </Button>
           <Button
             variant="ghost"
