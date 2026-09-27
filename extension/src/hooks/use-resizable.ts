@@ -5,13 +5,24 @@ function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), max)
 }
 
-const MIN: Size = { width: 320, height: 320 }
-const MAX: Size = { width: 640, height: 800 }
+const MIN: Size = { width: 320, height: 280 }
+
+// Computed against the live viewport (not a fixed constant) so the sidebar
+// can actually be expanded close to fullscreen on a large monitor instead of
+// hitting an arbitrary cap.
+function getMax(): Size {
+  return {
+    width: Math.max(MIN.width, window.innerWidth - 40),
+    height: Math.max(MIN.height, window.innerHeight - 40),
+  }
+}
 
 /**
  * Makes an element resizable via a corner handle, writing `width`/`height`
  * straight to its style (batched to one write per animation frame) instead
- * of through React state — see use-draggable.ts for why.
+ * of through React state — see use-draggable.ts for why. Also exposes
+ * `setSize` for a programmatic expand/collapse control, applied immediately
+ * (no rAF wait) since a button click isn't a continuous drag.
  */
 export function useResizable(
   elementRef: React.RefObject<HTMLElement | null>,
@@ -41,15 +52,38 @@ export function useResizable(
 
   const apply = useCallback(
     (next: Size) => {
+      const max = getMax()
       pendingSize.current = {
-        width: clamp(next.width, MIN.width, MAX.width),
-        height: clamp(next.height, MIN.height, MAX.height),
+        width: clamp(next.width, MIN.width, max.width),
+        height: clamp(next.height, MIN.height, max.height),
       }
       if (rafId.current === null) {
         rafId.current = requestAnimationFrame(paint)
       }
     },
     [paint]
+  )
+
+  const setSize = useCallback(
+    (next: Size) => {
+      if (rafId.current !== null) {
+        cancelAnimationFrame(rafId.current)
+        rafId.current = null
+      }
+      const max = getMax()
+      const clamped = {
+        width: clamp(next.width, MIN.width, max.width),
+        height: clamp(next.height, MIN.height, max.height),
+      }
+      size.current = clamped
+      pendingSize.current = null
+      const el = elementRef.current
+      if (el) {
+        el.style.width = `${clamped.width}px`
+        el.style.height = `${clamped.height}px`
+      }
+    },
+    [elementRef]
   )
 
   const onPointerDown = useCallback((e: React.PointerEvent<HTMLElement>) => {
@@ -85,6 +119,7 @@ export function useResizable(
 
   return {
     getSize: () => size.current,
+    setSize,
     resizeHandleProps: {
       onPointerDown,
       onPointerMove,

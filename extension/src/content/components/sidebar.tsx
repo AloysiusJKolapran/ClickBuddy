@@ -1,14 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { GripVertical, Quote, SendHorizontal, Sparkles, X } from "lucide-react"
+import {
+  GripVertical,
+  Maximize2,
+  Minimize2,
+  Quote,
+  Settings,
+  SendHorizontal,
+  Sparkles,
+  X,
+} from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
-import { ScrollArea } from "@/components/ui/scroll-area"
 import { Separator } from "@/components/ui/separator"
 import { ModelSelector } from "@/content/components/model-selector"
 import { ConnectProviderPrompt } from "@/content/components/connect-provider-prompt"
+import { Markdown } from "@/content/components/markdown"
 import { useDraggable } from "@/hooks/use-draggable"
 import { useResizable } from "@/hooks/use-resizable"
-import { generateReply } from "@/lib/messaging"
+import { generateReply, openOptionsPage } from "@/lib/messaging"
 import {
   getProviderLastUsed,
   getProviderSettings,
@@ -61,12 +70,14 @@ export function Sidebar({
   const [modelLabelMap, setModelLabelMap] = useState<Partial<Record<ProviderId, string>>>({})
   const [currentModel, setCurrentModel] = useState<string | undefined>()
   const [isRestored, setIsRestored] = useState(false)
+  const [isExpanded, setIsExpanded] = useState(false)
   const hasSeededRef = useRef(false)
+  const preExpandSizeRef = useRef<{ width: number; height: number } | null>(null)
   const pageUrlRef = useRef(window.location.href)
   const viewportRef = useRef<HTMLDivElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
 
-  const { getSize, resizeHandleProps } = useResizable(containerRef, DEFAULT_SIZE)
+  const { getSize, setSize, resizeHandleProps } = useResizable(containerRef, DEFAULT_SIZE)
   const { getPosition, reclamp, dragHandleProps } = useDraggable(
     containerRef,
     { x: window.innerWidth - DEFAULT_SIZE.width - 24, y: 96 },
@@ -78,6 +89,20 @@ export function Sidebar({
     window.addEventListener("resize", reclamp)
     return () => window.removeEventListener("resize", reclamp)
   }, [reclamp])
+
+  function toggleExpand() {
+    if (isExpanded) {
+      setSize(preExpandSizeRef.current ?? DEFAULT_SIZE)
+    } else {
+      preExpandSizeRef.current = getSize()
+      setSize({
+        width: Math.min(760, window.innerWidth - 48),
+        height: Math.min(880, window.innerHeight - 48),
+      })
+    }
+    reclamp()
+    setIsExpanded((prev) => !prev)
+  }
 
   // Track which providers have a saved API key — live, so saving a key from
   // the Settings page (a different tab) updates an already-open sidebar.
@@ -143,7 +168,9 @@ export function Sidebar({
   }, [isRestored, provider, messages])
 
   useEffect(() => {
-    viewportRef.current?.scrollTo({ top: viewportRef.current.scrollHeight, behavior: "smooth" })
+    const el = viewportRef.current
+    if (!el) return
+    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" })
   }, [messages, isThinking])
 
   useEffect(() => {
@@ -254,6 +281,24 @@ export function Sidebar({
             connected={connectedMap}
             modelLabels={modelLabelMap}
           />
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Settings"
+            title="Settings"
+            onClick={openOptionsPage}
+          >
+            <Settings className="size-4" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={isExpanded ? "Collapse" : "Expand"}
+            title={isExpanded ? "Collapse" : "Expand"}
+            onClick={toggleExpand}
+          >
+            {isExpanded ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
+          </Button>
           <Button variant="ghost" size="icon-sm" aria-label="Close" onClick={onClose}>
             <X className="size-4" />
           </Button>
@@ -280,9 +325,20 @@ export function Sidebar({
         <ConnectProviderPrompt provider={activeProvider} />
       ) : (
         <>
-          {/* Conversation */}
-          <ScrollArea className="flex-1">
-            <div ref={viewportRef} className="flex flex-col gap-2.5 p-3">
+          {/* Conversation — min-h-0 is load-bearing: without it, a flex-1
+              scroll child refuses to shrink below its content height, so it
+              overflows the fixed-height sidebar (which clips via
+              overflow-hidden) instead of actually scrolling. */}
+          <div
+            ref={viewportRef}
+            className={cn(
+              "min-h-0 flex-1 overflow-y-auto",
+              "[&::-webkit-scrollbar]:w-1.5",
+              "[&::-webkit-scrollbar-track]:bg-transparent",
+              "[&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-border"
+            )}
+          >
+            <div className="flex flex-col gap-2.5 p-3">
               {messages.map((message) =>
                 message.role === "system" ? (
                   <div
@@ -291,18 +347,24 @@ export function Sidebar({
                   >
                     {message.content}
                   </div>
+                ) : message.role === "error" ? (
+                  <div
+                    key={message.id}
+                    className="max-w-[85%] self-start rounded-lg bg-destructive/10 px-3 py-2 text-sm whitespace-pre-wrap text-destructive"
+                  >
+                    {message.content}
+                  </div>
                 ) : (
                   <div
                     key={message.id}
                     className={cn(
-                      "max-w-[85%] rounded-lg px-3 py-2 text-sm whitespace-pre-wrap",
-                      message.role === "assistant" && "self-start bg-muted text-foreground",
-                      message.role === "user" && "self-end bg-primary text-primary-foreground",
-                      message.role === "error" &&
-                        "self-start bg-destructive/10 text-destructive"
+                      "max-w-[85%] rounded-lg px-3 py-2",
+                      message.role === "assistant"
+                        ? "self-start bg-muted text-foreground"
+                        : "self-end bg-primary text-primary-foreground"
                     )}
                   >
-                    {message.content}
+                    <Markdown content={message.content} />
                   </div>
                 )
               )}
@@ -314,7 +376,7 @@ export function Sidebar({
                 </div>
               )}
             </div>
-          </ScrollArea>
+          </div>
 
           <Separator />
 
@@ -347,10 +409,14 @@ export function Sidebar({
 
       {/* Resize handle */}
       <div
-        className="absolute right-0 bottom-0 flex size-4 cursor-nwse-resize items-end justify-end text-muted-foreground/50"
+        className={cn(
+          "absolute right-0 bottom-0 flex size-5 cursor-nwse-resize items-end justify-end rounded-tl-md",
+          "text-muted-foreground/50 hover:bg-muted hover:text-muted-foreground"
+        )}
+        title="Drag to resize"
         {...resizeHandleProps}
       >
-        <GripVertical className="size-3.5 rotate-45" />
+        <GripVertical className="size-4 rotate-45" />
       </div>
     </div>
   )
