@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import {
   GripVertical,
   Maximize2,
+  MessageSquarePlus,
   Minimize2,
   Quote,
   Settings,
@@ -15,8 +16,13 @@ import { Separator } from "@/components/ui/separator"
 import { ModelSelector } from "@/content/components/model-selector"
 import { ConnectProviderPrompt } from "@/content/components/connect-provider-prompt"
 import { Markdown } from "@/content/components/markdown"
-import { useDraggable } from "@/hooks/use-draggable"
-import { useResizable } from "@/hooks/use-resizable"
+import {
+  defaultBottomRightFrame,
+  useWindowFrame,
+  type Frame,
+  type ResizeDirection,
+} from "@/hooks/use-window-frame"
+import { clearPageHighlight, locateOnPage } from "@/content/locate-on-page"
 import { generateReply, openOptionsPage } from "@/lib/messaging"
 import {
   getProviderLastUsed,
@@ -52,18 +58,34 @@ function toApiHistory(messages: ChatMessage[]): ApiChatMessage[] {
 }
 
 const DEFAULT_SIZE = { width: 380, height: 520 }
+const EXPANDED_MARGIN = 48
+
+const RESIZE_HANDLES: { direction: ResizeDirection; className: string; cursor: string }[] = [
+  { direction: "n", className: "inset-x-3 top-0 h-1.5 w-auto", cursor: "cursor-ns-resize" },
+  { direction: "s", className: "inset-x-3 bottom-0 h-1.5 w-auto", cursor: "cursor-ns-resize" },
+  { direction: "w", className: "inset-y-3 left-0 h-auto w-1.5", cursor: "cursor-ew-resize" },
+  { direction: "e", className: "inset-y-3 right-0 h-auto w-1.5", cursor: "cursor-ew-resize" },
+  { direction: "nw", className: "left-0 top-0 size-3", cursor: "cursor-nwse-resize" },
+  { direction: "ne", className: "right-0 top-0 size-3", cursor: "cursor-nesw-resize" },
+  { direction: "sw", className: "left-0 bottom-0 size-3", cursor: "cursor-nesw-resize" },
+]
 
 export function Sidebar({
   selectionText,
+  selectionRange,
   initialAction,
   onClose,
 }: {
   selectionText: string
+  selectionRange: Range
   initialAction: QuickActionId
   onClose: () => void
 }) {
   const [provider, setProvider] = useState<ProviderId>("anthropic")
   const [messages, setMessages] = useState<ChatMessage[]>([])
+  const [activeSelectionText, setActiveSelectionText] = useState<string | undefined>(
+    selectionText
+  )
   const [draft, setDraft] = useState("")
   const [isThinking, setIsThinking] = useState(false)
   const [connectedMap, setConnectedMap] = useState<Partial<Record<ProviderId, boolean>>>({})
@@ -72,16 +94,14 @@ export function Sidebar({
   const [isRestored, setIsRestored] = useState(false)
   const [isExpanded, setIsExpanded] = useState(false)
   const hasSeededRef = useRef(false)
-  const preExpandSizeRef = useRef<{ width: number; height: number } | null>(null)
+  const preExpandFrameRef = useRef<Frame | null>(null)
   const pageUrlRef = useRef(window.location.href)
   const viewportRef = useRef<HTMLDivElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
 
-  const { getSize, setSize, resizeHandleProps } = useResizable(containerRef, DEFAULT_SIZE)
-  const { getPosition, reclamp, dragHandleProps } = useDraggable(
+  const { getFrame, setFrame, reclamp, moveHandleProps, resizeHandleProps } = useWindowFrame(
     containerRef,
-    { x: window.innerWidth - DEFAULT_SIZE.width - 24, y: 96 },
-    getSize
+    defaultBottomRightFrame(DEFAULT_SIZE)
   )
 
   // Keep the sidebar on-screen if the browser window is resized.
@@ -92,16 +112,25 @@ export function Sidebar({
 
   function toggleExpand() {
     if (isExpanded) {
-      setSize(preExpandSizeRef.current ?? DEFAULT_SIZE)
+      setFrame(preExpandFrameRef.current ?? defaultBottomRightFrame(DEFAULT_SIZE))
     } else {
-      preExpandSizeRef.current = getSize()
-      setSize({
-        width: Math.min(760, window.innerWidth - 48),
-        height: Math.min(880, window.innerHeight - 48),
+      preExpandFrameRef.current = getFrame()
+      const current = getFrame()
+      setFrame({
+        x: current.x,
+        y: current.y,
+        width: Math.min(760, window.innerWidth - EXPANDED_MARGIN),
+        height: Math.min(880, window.innerHeight - EXPANDED_MARGIN),
       })
     }
-    reclamp()
     setIsExpanded((prev) => !prev)
+  }
+
+  function handleNewChat() {
+    clearPageHighlight()
+    setMessages([])
+    setActiveSelectionText(undefined)
+    setDraft("")
   }
 
   // Track which providers have a saved API key — live, so saving a key from
@@ -181,6 +210,9 @@ export function Sidebar({
     return () => document.removeEventListener("keydown", onKeyDown)
   }, [onClose])
 
+  // Stop highlighting the page passage once the sidebar itself goes away.
+  useEffect(() => clearPageHighlight, [])
+
   const isConnected = Boolean(connectedMap[provider])
 
   const runGenerate = useCallback(
@@ -188,7 +220,7 @@ export function Sidebar({
       setIsThinking(true)
       generateReply({
         provider,
-        systemPrompt: buildSystemPrompt(selectionText),
+        systemPrompt: buildSystemPrompt(activeSelectionText),
         history,
         userPrompt,
       }).then((response) => {
@@ -213,7 +245,7 @@ export function Sidebar({
         setIsThinking(false)
       })
     },
-    [provider, selectionText]
+    [provider, activeSelectionText]
   )
 
   // Run the quick action that opened the sidebar — once we've restored any
@@ -241,6 +273,7 @@ export function Sidebar({
 
   const activeProvider = PROVIDERS.find((p) => p.id === provider)!
   const displayModel = currentModel ?? modelLabelMap[provider] ?? activeProvider.model
+  const frame = getFrame()
 
   return (
     <div
@@ -253,14 +286,14 @@ export function Sidebar({
       style={{
         // Position via transform (compositor-only, no layout recalc); size
         // still needs real width/height since it affects child layout.
-        // Both read from refs (not React state) so a re-render caused by
+        // Both read from the ref (not React state) so a re-render caused by
         // unrelated state (typing, new messages, …) reflects wherever the
         // sidebar currently is/was resized to, instead of snapping back.
         left: 0,
         top: 0,
-        transform: `translate(${getPosition().x}px, ${getPosition().y}px)`,
-        width: getSize().width,
-        height: getSize().height,
+        transform: `translate(${frame.x}px, ${frame.y}px)`,
+        width: frame.width,
+        height: frame.height,
       }}
       data-clickbuddy-ignore
     >
@@ -269,7 +302,7 @@ export function Sidebar({
       <div className="flex items-center justify-between gap-2 px-3 py-2">
         <div
           className="flex min-w-0 flex-1 cursor-grab items-center gap-1.5 self-stretch font-medium active:cursor-grabbing"
-          {...dragHandleProps}
+          {...moveHandleProps}
         >
           <Sparkles className="size-4 shrink-0 text-primary" />
           <span className="truncate">ClickBuddy</span>
@@ -306,20 +339,40 @@ export function Sidebar({
       </div>
 
       {/* Model name, always visible up top — updates live if a fallback happens */}
-      <div className="flex items-center gap-1.5 px-3 pb-2 text-xs text-muted-foreground">
-        <span className={cn("size-1.5 rounded-full", activeProvider.dotClassName)} />
-        Using {displayModel}
+      <div className="flex items-center justify-between gap-1.5 px-3 pb-2">
+        <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <span className={cn("size-1.5 rounded-full", activeProvider.dotClassName)} />
+          Using {displayModel}
+        </span>
+        <button
+          type="button"
+          onClick={handleNewChat}
+          className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+          title="Start a new chat about something else"
+        >
+          <MessageSquarePlus className="size-3.5" />
+          New chat
+        </button>
       </div>
 
       <Separator />
 
-      {/* Pinned selection context */}
-      <div className="flex items-start gap-2 px-3 py-2 text-xs text-muted-foreground">
-        <Quote className="mt-0.5 size-3.5 shrink-0" />
-        <p className="line-clamp-2">{selectionText}</p>
-      </div>
-
-      <Separator />
+      {/* Pinned selection context — hover to see the full passage and to
+          highlight/scroll to it on the page, so it's obvious what this
+          conversation is about. */}
+      {activeSelectionText && (
+        <>
+          <div
+            className="group flex items-start gap-2 px-3 py-2 text-xs text-muted-foreground"
+            onMouseEnter={() => locateOnPage(selectionRange)}
+            onMouseLeave={clearPageHighlight}
+          >
+            <Quote className="mt-0.5 size-3.5 shrink-0" />
+            <p className="line-clamp-2 group-hover:line-clamp-none">{activeSelectionText}</p>
+          </div>
+          <Separator />
+        </>
+      )}
 
       {!isConnected ? (
         <ConnectProviderPrompt provider={activeProvider} />
@@ -339,6 +392,11 @@ export function Sidebar({
             )}
           >
             <div className="flex flex-col gap-2.5 p-3">
+              {messages.length === 0 && (
+                <p className="self-center pt-6 text-xs text-muted-foreground">
+                  Ask anything — no page selection needed.
+                </p>
+              )}
               {messages.map((message) =>
                 message.role === "system" ? (
                   <div
@@ -410,14 +468,22 @@ export function Sidebar({
         </>
       )}
 
-      {/* Resize handle */}
+      {/* Resize handles — all 4 edges + 3 corners here, the 4th (bottom-right)
+          rendered separately below as the larger, visible grip. */}
+      {RESIZE_HANDLES.map(({ direction, className, cursor }) => (
+        <div
+          key={direction}
+          className={cn("absolute", className, cursor)}
+          {...resizeHandleProps(direction)}
+        />
+      ))}
       <div
         className={cn(
           "absolute right-0 bottom-0 flex size-5 cursor-nwse-resize items-end justify-end rounded-tl-md",
           "text-muted-foreground/50 hover:bg-muted hover:text-muted-foreground"
         )}
         title="Drag to resize"
-        {...resizeHandleProps}
+        {...resizeHandleProps("se")}
       >
         <GripVertical className="size-4 rotate-45" />
       </div>

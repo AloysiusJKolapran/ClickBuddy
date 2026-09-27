@@ -3,6 +3,8 @@ import { useEffect, useState } from "react"
 export interface TextSelectionInfo {
   text: string
   rect: DOMRect
+  /** Cloned so it stays a stable snapshot even after the live selection changes/clears. */
+  range: Range
 }
 
 /**
@@ -24,10 +26,11 @@ export function useTextSelection(shadowRoot: ShadowRoot | null) {
       const text = sel.toString().trim()
       if (!text) return null
 
-      const rect = sel.getRangeAt(0).getBoundingClientRect()
+      const range = sel.getRangeAt(0)
+      const rect = range.getBoundingClientRect()
       if (rect.width === 0 && rect.height === 0) return null
 
-      return { text, rect }
+      return { text, rect, range: range.cloneRange() }
     }
 
     function handleFinalize() {

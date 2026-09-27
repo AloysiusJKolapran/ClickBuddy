@@ -6,6 +6,7 @@ import type { QuickActionId } from "@/lib/types"
 
 interface Session {
   text: string
+  range: Range
   action: QuickActionId
 }
 
@@ -18,12 +19,15 @@ export function App({ shadowRoot }: { shadowRoot: ShadowRoot }) {
       {selection && !session && (
         <FloatingTrigger
           rect={selection.rect}
-          onSelectAction={(action) => setSession({ text: selection.text, action })}
+          onSelectAction={(action) =>
+            setSession({ text: selection.text, range: selection.range, action })
+          }
         />
       )}
       {session && (
         <Sidebar
           selectionText={session.text}
+          selectionRange={session.range}
           initialAction={session.action}
           onClose={() => setSession(null)}
         />
