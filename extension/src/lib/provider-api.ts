@@ -27,11 +27,18 @@ export class ProviderApiError extends Error {
 }
 
 const OVERLOAD_STATUS = new Set([429, 500, 502, 503, 504, 529])
-const OVERLOAD_MESSAGE = /overloaded?|high demand|capacity|unavailable|rate.?limit|try again/i
+// Two different reasons a model is worth abandoning for the next one in the
+// chain: genuinely overloaded/rate-limited (transient), or this specific
+// model just doesn't support the request shape we always send — system
+// prompt + multi-turn history (permanent for that model, but another one
+// will very likely work). Both are cheaper to detect from the error text
+// than to keep guessing every restricted model's name ahead of time.
+const RETRYABLE_MESSAGE =
+  /overloaded?|high demand|capacity|unavailable|rate.?limit|try again|not enabled for this model|not supported for this model|does not support|no longer available/i
 
-export function isRetryableOverload(error: unknown): boolean {
+export function isRetryableOnAnotherModel(error: unknown): boolean {
   if (!(error instanceof ProviderApiError)) return false
-  return OVERLOAD_STATUS.has(error.status) || OVERLOAD_MESSAGE.test(error.message)
+  return OVERLOAD_STATUS.has(error.status) || RETRYABLE_MESSAGE.test(error.message)
 }
 
 async function readError(res: Response): Promise<ProviderApiError> {
@@ -182,7 +189,9 @@ async function listGoogleModels(apiKey: string): Promise<ModelOption[]> {
     // reject systemInstruction and multi-turn contents entirely, which is
     // exactly the "Developer instruction/Multiturn chat is not enabled for
     // this model" errors.
-    .filter((m) => !/tts|image-generation|-live-|live-|aqa|embedding|learnlm/i.test(m.name))
+    .filter(
+      (m) => !/tts|image-generation|-live-|live-|aqa|embedding|learnlm|gemma/i.test(m.name)
+    )
     .map((m) => ({
       id: m.name.replace(/^models\//, ""),
       label: m.displayName ?? m.name,

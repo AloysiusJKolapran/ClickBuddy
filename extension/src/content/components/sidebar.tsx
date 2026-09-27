@@ -268,13 +268,13 @@ export function Sidebar({
           controls, not an ancestor, so dragging can never swallow their clicks. */}
       <div className="flex items-center justify-between gap-2 px-3 py-2">
         <div
-          className="flex flex-1 cursor-grab items-center gap-1.5 self-stretch font-medium active:cursor-grabbing"
+          className="flex min-w-0 flex-1 cursor-grab items-center gap-1.5 self-stretch font-medium active:cursor-grabbing"
           {...dragHandleProps}
         >
-          <Sparkles className="size-4 text-primary" />
-          ClickBuddy
+          <Sparkles className="size-4 shrink-0 text-primary" />
+          <span className="truncate">ClickBuddy</span>
         </div>
-        <div className="flex items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1">
           <ModelSelector
             value={provider}
             onChange={setProvider}
@@ -350,7 +350,7 @@ export function Sidebar({
                 ) : message.role === "error" ? (
                   <div
                     key={message.id}
-                    className="max-w-[85%] self-start rounded-lg bg-destructive/10 px-3 py-2 text-sm whitespace-pre-wrap text-destructive"
+                    className="max-w-[min(85%,30rem)] self-start rounded-lg bg-destructive/10 px-3 py-2 text-sm whitespace-pre-wrap text-destructive"
                   >
                     {message.content}
                   </div>
@@ -358,7 +358,10 @@ export function Sidebar({
                   <div
                     key={message.id}
                     className={cn(
-                      "max-w-[85%] rounded-lg px-3 py-2",
+                      // Capped at 30rem too: at 85% alone, an expanded
+                      // (near-fullscreen) sidebar would stretch bubbles into
+                      // uncomfortably wide walls of text.
+                      "max-w-[min(85%,30rem)] rounded-lg px-3 py-2",
                       message.role === "assistant"
                         ? "self-start bg-muted text-foreground"
                         : "self-end bg-primary text-primary-foreground"

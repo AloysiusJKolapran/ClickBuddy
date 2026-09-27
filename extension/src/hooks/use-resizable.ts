@@ -5,7 +5,9 @@ function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), max)
 }
 
-const MIN: Size = { width: 320, height: 280 }
+// 360 minimum width — the header carries a model dropdown plus three icon
+// buttons (Settings/Expand/Close); narrower than this and they'd get cramped.
+const MIN: Size = { width: 360, height: 320 }
 
 // Computed against the live viewport (not a fixed constant) so the sidebar
 // can actually be expanded close to fullscreen on a large monitor instead of

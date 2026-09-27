@@ -44,6 +44,19 @@ export async function getModelChain(provider: ProviderId): Promise<string[]> {
   return [effective, ...chain.filter((id) => id !== effective)]
 }
 
+/** Called after a fallback succeeds on a different model than the stored
+ * choice — makes that the new default so later turns (including follow-ups
+ * in the same conversation) go straight to a model that actually works,
+ * instead of re-failing on the broken one every single message. */
+export async function promoteEffectiveModel(
+  provider: ProviderId,
+  model: string
+): Promise<void> {
+  const config = await getProviderConfig(provider)
+  if (!config) return
+  await setProviderConfig(provider, { ...config, model })
+}
+
 export async function setProviderConfig(
   provider: ProviderId,
   config: ProviderConfig

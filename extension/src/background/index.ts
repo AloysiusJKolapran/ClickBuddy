@@ -1,5 +1,5 @@
-import { getModelChain, getProviderConfig } from "@/lib/settings"
-import { generateWithProvider, isRetryableOverload } from "@/lib/provider-api"
+import { getModelChain, getProviderConfig, promoteEffectiveModel } from "@/lib/settings"
+import { generateWithProvider, isRetryableOnAnotherModel } from "@/lib/provider-api"
 import type {
   GenerateMessage,
   GenerateResponse,
@@ -49,19 +49,22 @@ chrome.runtime.onMessage.addListener((message: IncomingMessage, _sender, sendRes
             history: message.history,
             userPrompt: message.userPrompt,
           })
-          const response: GenerateResponse = {
-            ok: true,
-            text,
-            modelUsed: model,
-            fellBackFrom: model !== startModel ? startModel : undefined,
+          const fellBackFrom = model !== startModel ? startModel : undefined
+          if (fellBackFrom) {
+            // So the NEXT message (a follow-up included) goes straight to
+            // the model that actually works instead of re-failing on the
+            // broken one every single turn.
+            void promoteEffectiveModel(message.provider, model)
           }
+          const response: GenerateResponse = { ok: true, text, modelUsed: model, fellBackFrom }
           sendResponse(response)
           return
         } catch (error) {
           lastError = error
-          // Only keep trying other models for "busy"/overloaded-style errors —
-          // a bad key or malformed request will fail identically every time.
-          if (!isRetryableOverload(error)) break
+          // Only keep trying other models for busy/overloaded or
+          // this-model-can't-do-that errors — a bad key or malformed
+          // request would fail identically on every model.
+          if (!isRetryableOnAnotherModel(error)) break
         }
       }
 
