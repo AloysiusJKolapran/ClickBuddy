@@ -22,7 +22,7 @@ export default defineManifest({
       run_at: "document_idle",
     },
   ],
-  permissions: ["storage", "activeTab"],
+  permissions: ["storage", "activeTab", "cookies"],
   host_permissions: [
     "https://chatgpt.com/*",
     "https://claude.ai/*",

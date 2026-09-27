@@ -8,12 +8,28 @@ import {
 import { PROVIDERS, type ProviderId } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
+function StatusDot({ signedIn }: { signedIn: boolean | undefined }) {
+  return (
+    <span
+      className={cn(
+        "size-1.5 rounded-full",
+        signedIn === true && "bg-emerald-500",
+        signedIn === false && "bg-muted-foreground/40",
+        signedIn === undefined && "bg-muted-foreground/20"
+      )}
+      title={signedIn ? "Signed in" : "Not signed in"}
+    />
+  )
+}
+
 export function ModelSelector({
   value,
   onChange,
+  authStatus,
 }: {
   value: ProviderId
   onChange: (provider: ProviderId) => void
+  authStatus?: Partial<Record<ProviderId, boolean>>
 }) {
   const active = PROVIDERS.find((p) => p.id === value) ?? PROVIDERS[0]
 
@@ -30,7 +46,7 @@ export function ModelSelector({
         {active.label}
         <ChevronDown className="size-3 text-muted-foreground" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-48">
+      <DropdownMenuContent align="start" className="w-52">
         {PROVIDERS.map((provider) => (
           <DropdownMenuItem
             key={provider.id}
@@ -46,7 +62,10 @@ export function ModelSelector({
                 </span>
               </span>
             </span>
-            {provider.id === value && <Check className="size-3.5" />}
+            <span className="flex items-center gap-1.5">
+              <StatusDot signedIn={authStatus?.[provider.id]} />
+              {provider.id === value && <Check className="size-3.5" />}
+            </span>
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>
