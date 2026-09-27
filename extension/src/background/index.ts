@@ -15,7 +15,10 @@ const MAX_FALLBACK_ATTEMPTS = 4
 // page's execution context.
 chrome.runtime.onMessage.addListener((message: IncomingMessage, _sender, sendResponse) => {
   if (message?.type === "open-options") {
-    chrome.runtime.openOptionsPage()
+    // A direct tab-create to our own page's URL needs no special permission
+    // and can't fail on a manifest options_page/options_ui quirk the way
+    // chrome.runtime.openOptionsPage() can.
+    chrome.tabs.create({ url: chrome.runtime.getURL("options.html") })
     return undefined
   }
 

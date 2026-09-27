@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client"
 import "./index.css"
 import { Sparkles } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { openOptionsPage } from "@/lib/messaging"
 
 function Popup() {
   return (
@@ -14,7 +15,7 @@ function Popup() {
       <p className="text-sm text-muted-foreground">
         Highlight text on any page to summarize, explain, or chat about it.
       </p>
-      <Button size="sm" onClick={() => chrome.runtime.openOptionsPage()}>
+      <Button size="sm" onClick={openOptionsPage}>
         Connect ChatGPT / Claude / Gemini
       </Button>
     </div>
