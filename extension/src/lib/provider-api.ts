@@ -177,6 +177,12 @@ async function listGoogleModels(apiKey: string): Promise<ModelOption[]> {
     }>
   )
     .filter((m) => m.supportedGenerationMethods?.includes("generateContent"))
+    // These support generateContent but are single-shot, non-chat variants
+    // (TTS, image generation, live-audio, embeddings, Q&A-only, …) — they
+    // reject systemInstruction and multi-turn contents entirely, which is
+    // exactly the "Developer instruction/Multiturn chat is not enabled for
+    // this model" errors.
+    .filter((m) => !/tts|image-generation|-live-|live-|aqa|embedding|learnlm/i.test(m.name))
     .map((m) => ({
       id: m.name.replace(/^models\//, ""),
       label: m.displayName ?? m.name,
