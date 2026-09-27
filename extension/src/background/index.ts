@@ -1,4 +1,4 @@
-import { getApiKey } from "@/lib/settings"
+import { getEffectiveModel, getProviderConfig } from "@/lib/settings"
 import { generateWithProvider } from "@/lib/provider-api"
 import type {
   GenerateMessage,
@@ -19,9 +19,9 @@ chrome.runtime.onMessage.addListener((message: IncomingMessage, _sender, sendRes
 
   if (message?.type !== "generate") return undefined
 
-  getApiKey(message.provider)
-    .then((apiKey) => {
-      if (!apiKey) {
+  getProviderConfig(message.provider)
+    .then(async (config) => {
+      if (!config?.apiKey) {
         const response: GenerateResponse = {
           ok: false,
           error: "No API key saved for this provider yet.",
@@ -29,16 +29,17 @@ chrome.runtime.onMessage.addListener((message: IncomingMessage, _sender, sendRes
         sendResponse(response)
         return
       }
-      return generateWithProvider({
+      const model = await getEffectiveModel(message.provider)
+      const text = await generateWithProvider({
         provider: message.provider,
-        apiKey,
+        apiKey: config.apiKey,
+        model,
         systemPrompt: message.systemPrompt,
         history: message.history,
         userPrompt: message.userPrompt,
-      }).then((text) => {
-        const response: GenerateResponse = { ok: true, text }
-        sendResponse(response)
       })
+      const response: GenerateResponse = { ok: true, text }
+      sendResponse(response)
     })
     .catch((error: unknown) => {
       const response: GenerateResponse = {

@@ -26,10 +26,13 @@ export function ModelSelector({
   value,
   onChange,
   connected,
+  modelLabels,
 }: {
   value: ProviderId
   onChange: (provider: ProviderId) => void
   connected?: Partial<Record<ProviderId, boolean>>
+  /** Overrides the display model name once the user has picked a specific one in Settings. */
+  modelLabels?: Partial<Record<ProviderId, string>>
 }) {
   const active = PROVIDERS.find((p) => p.id === value) ?? PROVIDERS[0]
 
@@ -58,7 +61,7 @@ export function ModelSelector({
               <span className="flex flex-col">
                 <span>{provider.label}</span>
                 <span className="text-[10px] text-muted-foreground">
-                  {provider.model}
+                  {modelLabels?.[provider.id] ?? provider.model}
                 </span>
               </span>
             </span>

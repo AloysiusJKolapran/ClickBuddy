@@ -9,7 +9,7 @@ import { ConnectProviderPrompt } from "@/content/components/connect-provider-pro
 import { useDraggable } from "@/hooks/use-draggable"
 import { useResizable } from "@/hooks/use-resizable"
 import { generateReply } from "@/lib/messaging"
-import { getApiKeys, onApiKeysChanged } from "@/lib/settings"
+import { getProviderSettings, onProviderSettingsChanged } from "@/lib/settings"
 import { actionInstruction, buildSystemPrompt } from "@/lib/prompts"
 import {
   PROVIDERS,
@@ -43,6 +43,7 @@ export function Sidebar({
   const [draft, setDraft] = useState("")
   const [isThinking, setIsThinking] = useState(false)
   const [connectedMap, setConnectedMap] = useState<Partial<Record<ProviderId, boolean>>>({})
+  const [modelLabelMap, setModelLabelMap] = useState<Partial<Record<ProviderId, string>>>({})
   const hasSeededRef = useRef(false)
   const viewportRef = useRef<HTMLDivElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
@@ -63,14 +64,21 @@ export function Sidebar({
   // Track which providers have a saved API key — live, so saving a key from
   // the Settings page (a different tab) updates an already-open sidebar.
   useEffect(() => {
+    function apply(settings: Awaited<ReturnType<typeof getProviderSettings>>) {
+      setConnectedMap(
+        Object.fromEntries(PROVIDERS.map((p) => [p.id, Boolean(settings[p.id]?.apiKey)]))
+      )
+      setModelLabelMap(
+        Object.fromEntries(
+          PROVIDERS.map((p) => [p.id, settings[p.id]?.model]).filter(([, m]) => m)
+        )
+      )
+    }
     let cancelled = false
-    getApiKeys().then((keys) => {
-      if (cancelled) return
-      setConnectedMap(Object.fromEntries(PROVIDERS.map((p) => [p.id, Boolean(keys[p.id])])))
+    getProviderSettings().then((settings) => {
+      if (!cancelled) apply(settings)
     })
-    const unsubscribe = onApiKeysChanged((keys) => {
-      setConnectedMap(Object.fromEntries(PROVIDERS.map((p) => [p.id, Boolean(keys[p.id])])))
-    })
+    const unsubscribe = onProviderSettingsChanged(apply)
     return () => {
       cancelled = true
       unsubscribe()
@@ -171,7 +179,12 @@ export function Sidebar({
           ClickBuddy
         </div>
         <div className="flex items-center gap-1">
-          <ModelSelector value={provider} onChange={setProvider} connected={connectedMap} />
+          <ModelSelector
+            value={provider}
+            onChange={setProvider}
+            connected={connectedMap}
+            modelLabels={modelLabelMap}
+          />
           <Button variant="ghost" size="icon-sm" aria-label="Close" onClick={onClose}>
             <X className="size-4" />
           </Button>

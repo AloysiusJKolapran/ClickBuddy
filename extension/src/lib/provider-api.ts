@@ -1,12 +1,18 @@
-import { PROVIDERS, type ApiChatMessage, type ProviderId } from "@/lib/types"
+import type { ApiChatMessage, ProviderId } from "@/lib/types"
 
 export interface GenerateParams {
   provider: ProviderId
   apiKey: string
+  model: string
   systemPrompt: string
   /** Prior turns, oldest first — excludes the new user message. */
   history: ApiChatMessage[]
   userPrompt: string
+}
+
+export interface ModelOption {
+  id: string
+  label: string
 }
 
 async function readErrorMessage(res: Response): Promise<string> {
@@ -19,7 +25,6 @@ async function readErrorMessage(res: Response): Promise<string> {
 }
 
 async function generateOpenAI(params: GenerateParams): Promise<string> {
-  const model = PROVIDERS.find((p) => p.id === "openai")!.apiModel
   const res = await fetch("https://api.openai.com/v1/chat/completions", {
     method: "POST",
     headers: {
@@ -27,7 +32,7 @@ async function generateOpenAI(params: GenerateParams): Promise<string> {
       Authorization: `Bearer ${params.apiKey}`,
     },
     body: JSON.stringify({
-      model,
+      model: params.model,
       messages: [
         { role: "system", content: params.systemPrompt },
         ...params.history.map((m) => ({ role: m.role, content: m.content })),
@@ -41,7 +46,6 @@ async function generateOpenAI(params: GenerateParams): Promise<string> {
 }
 
 async function generateAnthropic(params: GenerateParams): Promise<string> {
-  const model = PROVIDERS.find((p) => p.id === "anthropic")!.apiModel
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: {
@@ -52,7 +56,7 @@ async function generateAnthropic(params: GenerateParams): Promise<string> {
       "anthropic-dangerous-direct-browser-access": "true",
     },
     body: JSON.stringify({
-      model,
+      model: params.model,
       max_tokens: 1024,
       system: params.systemPrompt,
       messages: [
@@ -67,9 +71,8 @@ async function generateAnthropic(params: GenerateParams): Promise<string> {
 }
 
 async function generateGoogle(params: GenerateParams): Promise<string> {
-  const model = PROVIDERS.find((p) => p.id === "google")!.apiModel
   const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${params.apiKey}`,
+    `https://generativelanguage.googleapis.com/v1beta/models/${params.model}:generateContent?key=${params.apiKey}`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -102,5 +105,71 @@ export function generateWithProvider(params: GenerateParams): Promise<string> {
       return generateAnthropic(params)
     case "google":
       return generateGoogle(params)
+  }
+}
+
+// Only models that can actually answer a chat prompt are useful here — each
+// provider's list endpoint also returns embeddings/TTS/image/etc. models, so
+// we filter those out rather than showing every id verbatim.
+
+async function listOpenAIModels(apiKey: string): Promise<ModelOption[]> {
+  const res = await fetch("https://api.openai.com/v1/models", {
+    headers: { Authorization: `Bearer ${apiKey}` },
+  })
+  if (!res.ok) throw new Error(await readErrorMessage(res))
+  const data = await res.json()
+  const CHAT_MODEL = /^(gpt-|o\d|chatgpt)/i
+  const EXCLUDE = /embedding|whisper|tts|dall-e|moderation|audio|realtime|transcribe|image/i
+  return (data.data as Array<{ id: string }>)
+    .map((m) => m.id)
+    .filter((id) => CHAT_MODEL.test(id) && !EXCLUDE.test(id))
+    .sort()
+    .map((id) => ({ id, label: id }))
+}
+
+async function listAnthropicModels(apiKey: string): Promise<ModelOption[]> {
+  const res = await fetch("https://api.anthropic.com/v1/models", {
+    headers: {
+      "x-api-key": apiKey,
+      "anthropic-version": "2023-06-01",
+      "anthropic-dangerous-direct-browser-access": "true",
+    },
+  })
+  if (!res.ok) throw new Error(await readErrorMessage(res))
+  const data = await res.json()
+  return (data.data as Array<{ id: string; display_name?: string }>).map((m) => ({
+    id: m.id,
+    label: m.display_name ?? m.id,
+  }))
+}
+
+async function listGoogleModels(apiKey: string): Promise<ModelOption[]> {
+  const res = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey}`
+  )
+  if (!res.ok) throw new Error(await readErrorMessage(res))
+  const data = await res.json()
+  return (
+    data.models as Array<{
+      name: string
+      displayName?: string
+      supportedGenerationMethods?: string[]
+    }>
+  )
+    .filter((m) => m.supportedGenerationMethods?.includes("generateContent"))
+    .map((m) => ({
+      id: m.name.replace(/^models\//, ""),
+      label: m.displayName ?? m.name,
+    }))
+}
+
+export function listModels(provider: ProviderId, apiKey: string): Promise<ModelOption[]> {
+  switch (provider) {
+    case "openai":
+      return listOpenAIModels(apiKey)
+    case "anthropic":
+      return listAnthropicModels(apiKey)
+    case "google":
+      return listGoogleModels(apiKey)
   }
 }

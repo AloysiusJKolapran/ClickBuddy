@@ -3,9 +3,10 @@ export type ProviderId = "openai" | "anthropic" | "google"
 export interface ProviderInfo {
   id: ProviderId
   label: string
+  /** Shown until the user picks a specific model from the provider's live list. */
   model: string
-  /** Model identifier as the provider's API expects it. */
-  apiModel: string
+  /** Fallback model id used only if the user hasn't picked one yet. */
+  defaultModel: string
   dotClassName: string
   /** Where to generate an API key for this provider. */
   apiKeyUrl: string
@@ -16,7 +17,7 @@ export const PROVIDERS: ProviderInfo[] = [
     id: "openai",
     label: "ChatGPT",
     model: "GPT-4o",
-    apiModel: "gpt-4o",
+    defaultModel: "gpt-4o",
     dotClassName: "bg-emerald-500",
     apiKeyUrl: "https://platform.openai.com/api-keys",
   },
@@ -24,7 +25,7 @@ export const PROVIDERS: ProviderInfo[] = [
     id: "anthropic",
     label: "Claude",
     model: "Claude 3.5 Sonnet",
-    apiModel: "claude-3-5-sonnet-20241022",
+    defaultModel: "claude-3-5-sonnet-20241022",
     dotClassName: "bg-orange-500",
     apiKeyUrl: "https://console.anthropic.com/settings/keys",
   },
@@ -32,7 +33,7 @@ export const PROVIDERS: ProviderInfo[] = [
     id: "google",
     label: "Gemini",
     model: "Gemini 1.5 Pro",
-    apiModel: "gemini-1.5-pro",
+    defaultModel: "gemini-1.5-pro",
     dotClassName: "bg-blue-500",
     apiKeyUrl: "https://aistudio.google.com/app/apikey",
   },
