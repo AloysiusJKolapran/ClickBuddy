@@ -14,6 +14,10 @@ export interface OpenOptionsMessage {
   type: "open-options"
 }
 
+export interface OpenAskMessage {
+  type: "open-ask"
+}
+
 export type GenerateResponse =
   | { ok: true; text: string; modelUsed: string; fellBackFrom?: string }
   | { ok: false; error: string }
@@ -26,6 +30,23 @@ export type GenerateResponse =
 export function openOptionsPage() {
   const message: OpenOptionsMessage = { type: "open-options" }
   chrome.runtime.sendMessage(message)
+}
+
+/**
+ * Popup-side: tells the active tab's content script to open the sidebar
+ * straight to an empty, focused composer — no text selection needed. Silently
+ * does nothing on a tab with no content script (chrome:// pages, the Web
+ * Store, etc.) since there's nothing there to open.
+ */
+export function openAskInActiveTab() {
+  chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+    const tabId = tabs[0]?.id
+    if (tabId === undefined) return
+    const message: OpenAskMessage = { type: "open-ask" }
+    chrome.tabs.sendMessage(tabId, message, () => {
+      void chrome.runtime.lastError // swallow "Receiving end does not exist"
+    })
+  })
 }
 
 /** Content-script side: ask the background service worker to call the provider's API (it holds the key). */

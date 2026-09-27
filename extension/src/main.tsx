@@ -1,9 +1,9 @@
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import "./index.css"
-import { Sparkles } from "lucide-react"
+import { MessageCircleQuestion, Sparkles } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { openOptionsPage } from "@/lib/messaging"
+import { openAskInActiveTab, openOptionsPage } from "@/lib/messaging"
 
 function Popup() {
   return (
@@ -13,9 +13,20 @@ function Popup() {
         ClickBuddy
       </div>
       <p className="text-sm text-muted-foreground">
-        Highlight text on any page to summarize, explain, or chat about it.
+        Highlight text on any page to summarize, explain, or chat about it — or just
+        ask something directly, no selection needed.
       </p>
-      <Button size="sm" onClick={openOptionsPage}>
+      <Button
+        size="sm"
+        onClick={() => {
+          openAskInActiveTab()
+          window.close()
+        }}
+      >
+        <MessageCircleQuestion className="size-4" />
+        Ask ClickBuddy
+      </Button>
+      <Button size="sm" variant="outline" onClick={openOptionsPage}>
         Connect ChatGPT / Claude / Gemini
       </Button>
       <p className="text-center text-[10px] text-muted-foreground/60">

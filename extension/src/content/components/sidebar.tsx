@@ -81,7 +81,7 @@ export function Sidebar({
   onClose,
 }: {
   selectionText: string
-  selectionRange: Range
+  selectionRange: Range | null
   initialAction: QuickActionId
   onClose: () => void
 }) {
@@ -432,7 +432,7 @@ export function Sidebar({
         <>
           <div
             className="group flex items-start gap-2 px-3 py-2 text-xs text-muted-foreground"
-            onMouseEnter={() => locateOnPage(selectionRange)}
+            onMouseEnter={() => selectionRange && locateOnPage(selectionRange)}
             onMouseLeave={clearPageHighlight}
           >
             <Quote className="mt-0.5 size-3.5 shrink-0" />
