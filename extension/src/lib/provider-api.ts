@@ -36,7 +36,7 @@ const OVERLOAD_STATUS = new Set([429, 500, 502, 503, 504, 529])
 // will very likely work). Both are cheaper to detect from the error text
 // than to keep guessing every restricted model's name ahead of time.
 const RETRYABLE_MESSAGE =
-  /overloaded?|high demand|capacity|unavailable|rate.?limit|try again|not enabled for this model|not supported for this model|does not support|no longer available/i
+  /overloaded?|high demand|capacity|unavailable|rate.?limit|try again|not enabled for this model|not supported for this model|does not support|no longer available|empty response|no response returned|safety filters/i
 
 export function isRetryableOnAnotherModel(error: unknown): boolean {
   if (!(error instanceof ProviderApiError)) return false
@@ -81,7 +81,16 @@ async function generateOpenAI(params: GenerateParams): Promise<string> {
   })
   if (!res.ok) throw await readError(res)
   const data = await res.json()
-  return data.choices?.[0]?.message?.content ?? ""
+  const choice = data.choices?.[0]
+  const text = choice?.message?.content ?? ""
+  if (!text) {
+    const reason = choice?.finish_reason
+    throw new ProviderApiError(
+      reason ? `No response returned (${reason})` : "Model returned an empty response",
+      200
+    )
+  }
+  return text
 }
 
 async function generateAnthropic(params: GenerateParams): Promise<string> {
@@ -116,7 +125,15 @@ async function generateAnthropic(params: GenerateParams): Promise<string> {
   })
   if (!res.ok) throw await readError(res)
   const data = await res.json()
-  return data.content?.map((block: { text?: string }) => block.text ?? "").join("") ?? ""
+  const text = data.content?.map((block: { text?: string }) => block.text ?? "").join("") ?? ""
+  if (!text) {
+    const reason = data.stop_reason
+    throw new ProviderApiError(
+      reason ? `No response returned (${reason})` : "Model returned an empty response",
+      200
+    )
+  }
+  return text
 }
 
 async function generateGoogle(params: GenerateParams): Promise<string> {
@@ -159,11 +176,23 @@ async function generateGoogle(params: GenerateParams): Promise<string> {
   )
   if (!res.ok) throw await readError(res)
   const data = await res.json()
-  return (
+  const text =
     data.candidates?.[0]?.content?.parts
       ?.map((part: { text?: string }) => part.text ?? "")
       .join("") ?? ""
-  )
+  if (!text) {
+    const blockReason = data.promptFeedback?.blockReason
+    const finishReason = data.candidates?.[0]?.finishReason
+    throw new ProviderApiError(
+      blockReason
+        ? `Blocked by Google's safety filters (${blockReason})`
+        : finishReason
+          ? `No response returned (${finishReason})`
+          : "Model returned an empty response",
+      200
+    )
+  }
+  return text
 }
 
 export function generateWithProvider(params: GenerateParams): Promise<string> {
