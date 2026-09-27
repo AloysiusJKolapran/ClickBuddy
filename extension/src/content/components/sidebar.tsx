@@ -93,6 +93,7 @@ export function Sidebar({
   const [draft, setDraft] = useState("")
   const [attachedImage, setAttachedImage] = useState<ImageAttachment | null>(null)
   const [imageError, setImageError] = useState<string | null>(null)
+  const [copiedContextId, setCopiedContextId] = useState<string | null>(null)
   const [isThinking, setIsThinking] = useState(false)
   const [connectedMap, setConnectedMap] = useState<Partial<Record<ProviderId, boolean>>>({})
   const [modelLabelMap, setModelLabelMap] = useState<Partial<Record<ProviderId, string>>>({})
@@ -141,6 +142,29 @@ export function Sidebar({
     setDraft("")
     setAttachedImage(null)
     setImageError(null)
+  }
+
+  // None of these providers' web apps support prefilling their chat box via
+  // URL — so instead of a link that silently does nothing useful once it
+  // opens, copy the conversation so far to the clipboard for a paste.
+  function handleOpenInProvider(uptoMessageId: string) {
+    const cutoff = messages.findIndex((m) => m.id === uptoMessageId)
+    const included = cutoff === -1 ? messages : messages.slice(0, cutoff + 1)
+    const lines: string[] = []
+    if (activeSelectionText) {
+      lines.push(`Context from the page:\n"${activeSelectionText}"`, "")
+    }
+    for (const m of included) {
+      if (m.role === "user") lines.push(`Me: ${m.content}`)
+      else if (m.role === "assistant") lines.push(`Assistant: ${m.content}`)
+    }
+    navigator.clipboard
+      .writeText(lines.join("\n"))
+      .then(() => {
+        setCopiedContextId(uptoMessageId)
+        window.setTimeout(() => setCopiedContextId((id) => (id === uptoMessageId ? null : id)), 2000)
+      })
+      .catch(() => {})
   }
 
   async function handleAttachFile(file: File | null | undefined) {
@@ -482,10 +506,17 @@ export function Sidebar({
                         href={activeProvider.webAppUrl}
                         target="_blank"
                         rel="noopener noreferrer"
+                        onClick={() => handleOpenInProvider(message.id)}
                         className="mt-1.5 flex w-fit items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground"
-                        title={`Opens ${activeProvider.label}'s own web app in a new tab — a separate system from this API-based chat, not a continuation of it`}
+                        title={`Copies this conversation to your clipboard and opens ${activeProvider.label}'s own web app in a new tab (a separate system from this API-based chat — not a live continuation of it, so paste the copied context in once you're there)`}
                       >
-                        Open in {activeProvider.label} <ExternalLink className="size-3" />
+                        {copiedContextId === message.id ? (
+                          "Context copied — paste it in"
+                        ) : (
+                          <>
+                            Open in {activeProvider.label} <ExternalLink className="size-3" />
+                          </>
+                        )}
                       </a>
                     )}
                   </div>
