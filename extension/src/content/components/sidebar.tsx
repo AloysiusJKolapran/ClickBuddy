@@ -10,10 +10,11 @@ import { useDraggable } from "@/hooks/use-draggable"
 import { useResizable } from "@/hooks/use-resizable"
 import { generateReply } from "@/lib/messaging"
 import {
-  getLastProvider,
+  getProviderLastUsed,
   getProviderSettings,
+  markProviderUsed,
   onProviderSettingsChanged,
-  setLastProvider,
+  pickDefaultProvider,
 } from "@/lib/settings"
 import { getPageChat, savePageChat } from "@/lib/page-chats"
 import { actionInstruction, buildSystemPrompt } from "@/lib/prompts"
@@ -102,34 +103,43 @@ export function Sidebar({
     }
   }, [])
 
-  // Restore this page's own conversation if it has one; otherwise default to
-  // whichever provider was last used anywhere. Gates the seeding effect below
-  // so the new quick action appends to real history instead of racing it.
+  // Decide the starting provider and restore this page's own conversation.
+  // Priority: this page's last provider (if it's still connected) > the most
+  // recently used provider that's still connected > the first connected
+  // provider. Gates the seeding effect below so the new quick action appends
+  // to real history instead of racing it.
   useEffect(() => {
     let cancelled = false
-    Promise.all([getPageChat(pageUrlRef.current), getLastProvider()]).then(
-      ([pageChat, lastProvider]) => {
-        if (cancelled) return
-        if (pageChat) {
-          setProvider(pageChat.provider)
-          setMessages(pageChat.messages)
-        } else if (lastProvider) {
-          setProvider(lastProvider)
-        }
-        setIsRestored(true)
-      }
-    )
+    Promise.all([
+      getProviderSettings(),
+      getPageChat(pageUrlRef.current),
+      getProviderLastUsed(),
+    ]).then(([settings, pageChat, lastUsed]) => {
+      if (cancelled) return
+      const connected = Object.fromEntries(
+        PROVIDERS.map((p) => [p.id, Boolean(settings[p.id]?.apiKey)])
+      ) as Partial<Record<ProviderId, boolean>>
+
+      if (pageChat) setMessages(pageChat.messages)
+
+      const pageProviderStillConnected = pageChat && connected[pageChat.provider]
+      const fallback = pickDefaultProvider(connected, lastUsed)
+      setProvider(
+        pageProviderStillConnected ? pageChat.provider : (fallback ?? PROVIDERS[0].id)
+      )
+      setIsRestored(true)
+    })
     return () => {
       cancelled = true
     }
   }, [])
 
-  // Persist this page's conversation (and the global "last used" provider)
+  // Persist this page's conversation (and this provider's "last used" mark)
   // whenever either changes, so reopening the sidebar here continues it.
   useEffect(() => {
     if (!isRestored) return
     savePageChat(pageUrlRef.current, { provider, messages })
-    setLastProvider(provider)
+    markProviderUsed(provider)
   }, [isRestored, provider, messages])
 
   useEffect(() => {

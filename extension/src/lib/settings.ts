@@ -13,7 +13,7 @@ export type ProviderSettings = Partial<Record<ProviderId, ProviderConfig>>
 // chrome.storage.local (not .sync) so keys never leave this device via
 // Chrome's account sync.
 const STORAGE_KEY = "clickbuddy:providerSettings"
-const LAST_PROVIDER_KEY = "clickbuddy:lastProvider"
+const PROVIDER_LAST_USED_KEY = "clickbuddy:providerLastUsed"
 
 export function getProviderSettings(): Promise<ProviderSettings> {
   return new Promise((resolve) => {
@@ -76,17 +76,37 @@ export function onProviderSettingsChanged(
   return () => chrome.storage.onChanged.removeListener(listener)
 }
 
-/** Which provider was last actively used, anywhere — the fallback default for a page with no chat of its own yet. */
-export function getLastProvider(): Promise<ProviderId | undefined> {
+export type ProviderLastUsed = Partial<Record<ProviderId, number>>
+
+/** Per-provider "last used" timestamps, so we can pick the most recently
+ * used provider that's still actually connected — not just whichever was
+ * used last overall, which might no longer have a key saved. */
+export function getProviderLastUsed(): Promise<ProviderLastUsed> {
   return new Promise((resolve) => {
-    chrome.storage.local.get(LAST_PROVIDER_KEY, (result) => {
-      resolve(result[LAST_PROVIDER_KEY] as ProviderId | undefined)
+    chrome.storage.local.get(PROVIDER_LAST_USED_KEY, (result) => {
+      resolve((result[PROVIDER_LAST_USED_KEY] as ProviderLastUsed) ?? {})
     })
   })
 }
 
-export function setLastProvider(provider: ProviderId): Promise<void> {
+export async function markProviderUsed(provider: ProviderId): Promise<void> {
+  const map = await getProviderLastUsed()
+  const next: ProviderLastUsed = { ...map, [provider]: Date.now() }
   return new Promise((resolve) => {
-    chrome.storage.local.set({ [LAST_PROVIDER_KEY]: provider }, () => resolve())
+    chrome.storage.local.set({ [PROVIDER_LAST_USED_KEY]: next }, () => resolve())
   })
+}
+
+/** The provider to default to: the most recently used one that's still
+ * connected, or the first connected provider if none has been used yet, or
+ * undefined if nothing is connected at all. */
+export function pickDefaultProvider(
+  connected: Partial<Record<ProviderId, boolean>>,
+  lastUsed: ProviderLastUsed
+): ProviderId | undefined {
+  const connectedIds = PROVIDERS.map((p) => p.id).filter((id) => connected[id])
+  if (connectedIds.length === 0) return undefined
+  return connectedIds.reduce((best, id) =>
+    (lastUsed[id] ?? -1) > (lastUsed[best] ?? -1) ? id : best
+  )
 }

@@ -18,6 +18,9 @@ function Popup() {
       <Button size="sm" onClick={openOptionsPage}>
         Connect ChatGPT / Claude / Gemini
       </Button>
+      <p className="text-center text-[10px] text-muted-foreground/60">
+        v{chrome.runtime.getManifest().version}
+      </p>
     </div>
   )
 }

@@ -23,6 +23,12 @@ export function App() {
           <ProviderCard key={provider.id} provider={provider} />
         ))}
       </div>
+
+      {/* If this doesn't match the version in extension/src/manifest.ts, this
+          tab (or the extension) is running stale code — reload both. */}
+      <p className="text-center text-[11px] text-muted-foreground/60">
+        ClickBuddy v{chrome.runtime.getManifest().version}
+      </p>
     </div>
   )
 }
