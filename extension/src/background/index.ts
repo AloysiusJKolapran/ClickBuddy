@@ -8,7 +8,11 @@ import type {
 
 type IncomingMessage = GenerateMessage | OpenOptionsMessage
 
-const MAX_FALLBACK_ATTEMPTS = 4
+// Generous on purpose: each attempt is cheap, and giving up early on a long
+// model list (some of which may still turn out not to support system
+// prompts/multi-turn, despite the exclude-filters in provider-api.ts) just
+// means a hard-to-explain error the user has to work around manually.
+const MAX_FALLBACK_ATTEMPTS = 10
 
 // Provider API calls happen here (not in the content script) so the raw key
 // only ever exists in extension storage + this worker's memory, never in a
@@ -38,8 +42,10 @@ chrome.runtime.onMessage.addListener((message: IncomingMessage, _sender, sendRes
       const chain = (await getModelChain(message.provider)).slice(0, MAX_FALLBACK_ATTEMPTS)
       const startModel = chain[0]
       let lastError: unknown
+      let attempts = 0
 
       for (const model of chain) {
+        attempts += 1
         try {
           const text = await generateWithProvider({
             provider: message.provider,
@@ -69,9 +75,13 @@ chrome.runtime.onMessage.addListener((message: IncomingMessage, _sender, sendRes
         }
       }
 
+      const lastMessage = lastError instanceof Error ? lastError.message : "Request failed"
       const response: GenerateResponse = {
         ok: false,
-        error: lastError instanceof Error ? lastError.message : "Request failed",
+        error:
+          attempts > 1
+            ? `Tried ${attempts} models for this provider and all failed — try re-saving your API key in Settings to refresh the model list. Last error: ${lastMessage}`
+            : lastMessage,
       }
       sendResponse(response)
     })

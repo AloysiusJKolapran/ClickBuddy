@@ -6,6 +6,7 @@ import {
   Maximize2,
   MessageSquarePlus,
   Minimize2,
+  Minus,
   Quote,
   Settings,
   SendHorizontal,
@@ -63,6 +64,7 @@ function toApiHistory(messages: ChatMessage[]): ApiChatMessage[] {
 
 const DEFAULT_SIZE = { width: 380, height: 520 }
 const EXPANDED_MARGIN = 48
+const PILL_SIZE = 56
 
 const RESIZE_HANDLES: { direction: ResizeDirection; className: string; cursor: string }[] = [
   { direction: "n", className: "inset-x-3 top-0 h-1.5 w-auto", cursor: "cursor-ns-resize" },
@@ -100,8 +102,10 @@ export function Sidebar({
   const [currentModel, setCurrentModel] = useState<string | undefined>()
   const [isRestored, setIsRestored] = useState(false)
   const [isExpanded, setIsExpanded] = useState(false)
+  const [isMinimized, setIsMinimized] = useState(false)
   const hasSeededRef = useRef(false)
   const preExpandFrameRef = useRef<Frame | null>(null)
+  const preMinimizeFrameRef = useRef<Frame | null>(null)
   const pageUrlRef = useRef(window.location.href)
   const viewportRef = useRef<HTMLDivElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
@@ -133,6 +137,22 @@ export function Sidebar({
       })
     }
     setIsExpanded((prev) => !prev)
+  }
+
+  function toggleMinimize() {
+    if (isMinimized) {
+      setFrame(preMinimizeFrameRef.current ?? defaultBottomRightFrame(DEFAULT_SIZE))
+    } else {
+      preMinimizeFrameRef.current = getFrame()
+      const current = getFrame()
+      setFrame({
+        x: current.x + current.width - PILL_SIZE,
+        y: current.y + current.height - PILL_SIZE,
+        width: PILL_SIZE,
+        height: PILL_SIZE,
+      })
+    }
+    setIsMinimized((prev) => !prev)
   }
 
   function handleNewChat() {
@@ -343,6 +363,39 @@ export function Sidebar({
   const displayModel = currentModel ?? modelLabelMap[provider] ?? activeProvider.model
   const frame = getFrame()
 
+  // Minimized: the conversation and position/size memory all stay alive in
+  // this same component (just a small clickable restore bubble instead of
+  // the full window) — unlike Close, which actually ends the session.
+  if (isMinimized) {
+    return (
+      <div
+        ref={containerRef}
+        role="button"
+        tabIndex={0}
+        aria-label="Restore ClickBuddy"
+        title="Restore ClickBuddy"
+        onClick={toggleMinimize}
+        onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && toggleMinimize()}
+        className={cn(
+          "fixed z-50 flex cursor-pointer items-center justify-center rounded-full",
+          "bg-primary text-primary-foreground shadow-2xl ring-1 ring-foreground/10",
+          "transition-transform duration-150 hover:scale-105",
+          "animate-in fade-in-0 zoom-in-95"
+        )}
+        style={{
+          left: 0,
+          top: 0,
+          transform: `translate(${frame.x}px, ${frame.y}px)`,
+          width: frame.width,
+          height: frame.height,
+        }}
+        data-clickbuddy-ignore
+      >
+        <Sparkles className="size-6" />
+      </div>
+    )
+  }
+
   return (
     <div
       ref={containerRef}
@@ -400,7 +453,22 @@ export function Sidebar({
           >
             {isExpanded ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
           </Button>
-          <Button variant="ghost" size="icon-sm" aria-label="Close" onClick={onClose}>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Minimize"
+            title="Minimize (keeps this chat — click the bubble to bring it back)"
+            onClick={toggleMinimize}
+          >
+            <Minus className="size-4" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Close"
+            title="Close (ends this chat session)"
+            onClick={onClose}
+          >
             <X className="size-4" />
           </Button>
         </div>
