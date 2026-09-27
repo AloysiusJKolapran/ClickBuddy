@@ -4,7 +4,11 @@ export interface ProviderInfo {
   id: ProviderId
   label: string
   model: string
+  /** Model identifier as the provider's API expects it. */
+  apiModel: string
   dotClassName: string
+  /** Where to generate an API key for this provider. */
+  apiKeyUrl: string
 }
 
 export const PROVIDERS: ProviderInfo[] = [
@@ -12,19 +16,25 @@ export const PROVIDERS: ProviderInfo[] = [
     id: "openai",
     label: "ChatGPT",
     model: "GPT-4o",
+    apiModel: "gpt-4o",
     dotClassName: "bg-emerald-500",
+    apiKeyUrl: "https://platform.openai.com/api-keys",
   },
   {
     id: "anthropic",
     label: "Claude",
     model: "Claude 3.5 Sonnet",
+    apiModel: "claude-3-5-sonnet-20241022",
     dotClassName: "bg-orange-500",
+    apiKeyUrl: "https://console.anthropic.com/settings/keys",
   },
   {
     id: "google",
     label: "Gemini",
     model: "Gemini 1.5 Pro",
+    apiModel: "gemini-1.5-pro",
     dotClassName: "bg-blue-500",
+    apiKeyUrl: "https://aistudio.google.com/app/apikey",
   },
 ]
 
@@ -56,6 +66,12 @@ export const QUICK_ACTIONS: QuickActionInfo[] = [
 
 export interface ChatMessage {
   id: string
+  role: "user" | "assistant" | "error"
+  content: string
+}
+
+/** The subset of a message shape a provider API actually understands. */
+export interface ApiChatMessage {
   role: "user" | "assistant"
   content: string
 }

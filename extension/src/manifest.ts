@@ -11,6 +11,7 @@ export default defineManifest({
     default_title: "ClickBuddy",
     default_popup: "index.html",
   },
+  options_page: "options.html",
   background: {
     service_worker: "src/background/index.ts",
     type: "module",
@@ -22,10 +23,10 @@ export default defineManifest({
       run_at: "document_idle",
     },
   ],
-  permissions: ["storage", "activeTab", "cookies"],
+  permissions: ["storage", "activeTab"],
   host_permissions: [
-    "https://chatgpt.com/*",
-    "https://claude.ai/*",
-    "https://gemini.google.com/*",
+    "https://api.openai.com/*",
+    "https://api.anthropic.com/*",
+    "https://generativelanguage.googleapis.com/*",
   ],
 })

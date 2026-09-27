@@ -15,10 +15,12 @@ function clamp(value: number, min: number, max: number) {
 }
 
 /**
- * Makes an element draggable by writing `left`/`top` straight to its style
- * on every pointer move instead of going through React state — a state
- * update per pixel was re-rendering the whole sidebar (messages, dropdowns,
- * scroll area) on every frame and made dragging feel laggy.
+ * Makes an element draggable via `transform: translate(...)` instead of
+ * `left`/`top` — translate is compositor-only (no layout/paint recalc), and
+ * writes are batched to one per animation frame, so dragging stays smooth
+ * even on pages with a lot of surrounding DOM. Bypasses React state entirely
+ * during the drag (a state update per pixel was re-rendering the whole
+ * sidebar — messages, dropdowns, scroll area — on every frame).
  */
 export function useDraggable(
   elementRef: React.RefObject<HTMLElement | null>,
@@ -32,6 +34,8 @@ export function useDraggable(
     originX: number
     originY: number
   } | null>(null)
+  const rafId = useRef<number | null>(null)
+  const pendingPosition = useRef<Position | null>(null)
 
   const clampToViewport = useCallback(
     (pos: Position): Position => {
@@ -44,17 +48,25 @@ export function useDraggable(
     [getSize]
   )
 
+  const paint = useCallback(() => {
+    rafId.current = null
+    const pos = pendingPosition.current
+    if (!pos) return
+    position.current = pos
+    const el = elementRef.current
+    if (el) {
+      el.style.transform = `translate(${pos.x}px, ${pos.y}px)`
+    }
+  }, [elementRef])
+
   const apply = useCallback(
     (pos: Position) => {
-      const clamped = clampToViewport(pos)
-      position.current = clamped
-      const el = elementRef.current
-      if (el) {
-        el.style.left = `${clamped.x}px`
-        el.style.top = `${clamped.y}px`
+      pendingPosition.current = clampToViewport(pos)
+      if (rafId.current === null) {
+        rafId.current = requestAnimationFrame(paint)
       }
     },
-    [clampToViewport, elementRef]
+    [clampToViewport, paint]
   )
 
   const onPointerDown = useCallback((e: React.PointerEvent<HTMLElement>) => {

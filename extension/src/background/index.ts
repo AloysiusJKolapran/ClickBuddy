@@ -1,20 +1,52 @@
-import { PROVIDER_AUTH, type CheckProviderAuthMessage, type CheckProviderAuthResponse } from "@/lib/auth"
+import { getApiKey } from "@/lib/settings"
+import { generateWithProvider } from "@/lib/provider-api"
+import type {
+  GenerateMessage,
+  GenerateResponse,
+  OpenOptionsMessage,
+} from "@/lib/messaging"
 
-// Content scripts can't read other origins' cookies directly; the service
-// worker has the "cookies" permission + host_permissions for the provider
-// domains, so it does the lookup and replies over runtime messaging.
-chrome.runtime.onMessage.addListener((message: CheckProviderAuthMessage, _sender, sendResponse) => {
-  if (message?.type !== "check-provider-auth") return undefined
+type IncomingMessage = GenerateMessage | OpenOptionsMessage
 
-  const check = PROVIDER_AUTH[message.provider]
-  if (!check) {
-    sendResponse({ signedIn: false } satisfies CheckProviderAuthResponse)
+// Provider API calls happen here (not in the content script) so the raw key
+// only ever exists in extension storage + this worker's memory, never in a
+// page's execution context.
+chrome.runtime.onMessage.addListener((message: IncomingMessage, _sender, sendResponse) => {
+  if (message?.type === "open-options") {
+    chrome.runtime.openOptionsPage()
     return undefined
   }
 
-  chrome.cookies.get({ url: check.url, name: check.cookieName }, (cookie) => {
-    sendResponse({ signedIn: Boolean(cookie?.value) } satisfies CheckProviderAuthResponse)
-  })
+  if (message?.type !== "generate") return undefined
+
+  getApiKey(message.provider)
+    .then((apiKey) => {
+      if (!apiKey) {
+        const response: GenerateResponse = {
+          ok: false,
+          error: "No API key saved for this provider yet.",
+        }
+        sendResponse(response)
+        return
+      }
+      return generateWithProvider({
+        provider: message.provider,
+        apiKey,
+        systemPrompt: message.systemPrompt,
+        history: message.history,
+        userPrompt: message.userPrompt,
+      }).then((text) => {
+        const response: GenerateResponse = { ok: true, text }
+        sendResponse(response)
+      })
+    })
+    .catch((error: unknown) => {
+      const response: GenerateResponse = {
+        ok: false,
+        error: error instanceof Error ? error.message : "Request failed",
+      }
+      sendResponse(response)
+    })
 
   return true // keep the message channel open for the async sendResponse above
 })

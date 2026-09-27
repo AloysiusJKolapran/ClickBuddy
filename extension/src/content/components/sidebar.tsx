@@ -1,17 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { GripVertical, Quote, SendHorizontal, Sparkles, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Badge } from "@/components/ui/badge"
 import { Textarea } from "@/components/ui/textarea"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Separator } from "@/components/ui/separator"
 import { ModelSelector } from "@/content/components/model-selector"
-import { SignInPrompt } from "@/content/components/sign-in-prompt"
+import { ConnectProviderPrompt } from "@/content/components/connect-provider-prompt"
 import { useDraggable } from "@/hooks/use-draggable"
 import { useResizable } from "@/hooks/use-resizable"
-import { checkProviderAuth } from "@/lib/auth"
-import { mockFollowUpResponse, mockInitialResponse } from "@/lib/mock-responses"
-import { PROVIDERS, type ChatMessage, type ProviderId, type QuickActionId } from "@/lib/types"
+import { generateReply } from "@/lib/messaging"
+import { getApiKeys, onApiKeysChanged } from "@/lib/settings"
+import { actionInstruction, buildSystemPrompt } from "@/lib/prompts"
+import {
+  PROVIDERS,
+  QUICK_ACTIONS,
+  type ApiChatMessage,
+  type ChatMessage,
+  type ProviderId,
+  type QuickActionId,
+} from "@/lib/types"
 import { cn } from "@/lib/utils"
 
 let messageId = 0
@@ -34,11 +41,8 @@ export function Sidebar({
   const [provider, setProvider] = useState<ProviderId>("anthropic")
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [draft, setDraft] = useState("")
-  const [isThinking, setIsThinking] = useState(true)
-  const [authStatus, setAuthStatus] = useState<"checking" | "signed-in" | "signed-out">(
-    "checking"
-  )
-  const [authMap, setAuthMap] = useState<Partial<Record<ProviderId, boolean>>>({})
+  const [isThinking, setIsThinking] = useState(false)
+  const [connectedMap, setConnectedMap] = useState<Partial<Record<ProviderId, boolean>>>({})
   const hasSeededRef = useRef(false)
   const viewportRef = useRef<HTMLDivElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
@@ -56,50 +60,22 @@ export function Sidebar({
     return () => window.removeEventListener("resize", reclamp)
   }, [reclamp])
 
-  const runAuthCheck = useCallback((targetProvider: ProviderId) => {
-    setAuthStatus("checking")
-    checkProviderAuth(targetProvider).then((signedIn) => {
-      setAuthStatus(signedIn ? "signed-in" : "signed-out")
-      setAuthMap((prev) => ({ ...prev, [targetProvider]: signedIn }))
+  // Track which providers have a saved API key — live, so saving a key from
+  // the Settings page (a different tab) updates an already-open sidebar.
+  useEffect(() => {
+    let cancelled = false
+    getApiKeys().then((keys) => {
+      if (cancelled) return
+      setConnectedMap(Object.fromEntries(PROVIDERS.map((p) => [p.id, Boolean(keys[p.id])])))
     })
-  }, [])
-
-  // Check the active provider whenever it changes (including on mount).
-  useEffect(() => {
-    runAuthCheck(provider)
-  }, [provider, runAuthCheck])
-
-  // Best-effort status dots for every provider in the dropdown, checked once.
-  useEffect(() => {
-    for (const p of PROVIDERS) {
-      if (p.id === provider) continue
-      checkProviderAuth(p.id).then((signedIn) => {
-        setAuthMap((prev) => ({ ...prev, [p.id]: signedIn }))
-      })
+    const unsubscribe = onApiKeysChanged((keys) => {
+      setConnectedMap(Object.fromEntries(PROVIDERS.map((p) => [p.id, Boolean(keys[p.id])])))
+    })
+    return () => {
+      cancelled = true
+      unsubscribe()
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-
-  // Seed the conversation with a mocked reply to the quick action that opened
-  // the sidebar — but only once we've confirmed a session, and only once ever.
-  useEffect(() => {
-    if (authStatus !== "signed-in" || hasSeededRef.current) return
-    hasSeededRef.current = true
-
-    const activeProvider = PROVIDERS.find((p) => p.id === provider)!
-    setIsThinking(true)
-    const timer = window.setTimeout(() => {
-      setMessages([
-        {
-          id: nextId(),
-          role: "assistant",
-          content: mockInitialResponse(initialAction, selectionText, activeProvider),
-        },
-      ])
-      setIsThinking(false)
-    }, 600)
-    return () => window.clearTimeout(timer)
-  }, [authStatus, provider, initialAction, selectionText])
 
   useEffect(() => {
     viewportRef.current?.scrollTo({ top: viewportRef.current.scrollHeight, behavior: "smooth" })
@@ -113,22 +89,51 @@ export function Sidebar({
     return () => document.removeEventListener("keydown", onKeyDown)
   }, [onClose])
 
+  const isConnected = Boolean(connectedMap[provider])
+
+  const runGenerate = useCallback(
+    (userPrompt: string, history: ApiChatMessage[]) => {
+      setIsThinking(true)
+      generateReply({
+        provider,
+        systemPrompt: buildSystemPrompt(selectionText),
+        history,
+        userPrompt,
+      }).then((response) => {
+        setMessages((prev) => [
+          ...prev,
+          response.ok
+            ? { id: nextId(), role: "assistant", content: response.text }
+            : { id: nextId(), role: "error", content: response.error },
+        ])
+        setIsThinking(false)
+      })
+    },
+    [provider, selectionText]
+  )
+
+  // Run the quick action that opened the sidebar — once we've confirmed a
+  // key is connected, and only once ever.
+  useEffect(() => {
+    if (!isConnected || hasSeededRef.current) return
+    hasSeededRef.current = true
+    const actionLabel = QUICK_ACTIONS.find((a) => a.id === initialAction)!.label
+    setMessages([{ id: nextId(), role: "user", content: actionLabel }])
+    runGenerate(actionInstruction(initialAction), [])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isConnected])
+
   function handleSend() {
     const text = draft.trim()
-    if (!text || isThinking || authStatus !== "signed-in") return
+    if (!text || isThinking || !isConnected) return
+
+    const history: ApiChatMessage[] = messages
+      .filter((m): m is ChatMessage & { role: "user" | "assistant" } => m.role !== "error")
+      .map((m) => ({ role: m.role, content: m.content }))
 
     setMessages((prev) => [...prev, { id: nextId(), role: "user", content: text }])
     setDraft("")
-    setIsThinking(true)
-
-    const activeProvider = PROVIDERS.find((p) => p.id === provider)!
-    window.setTimeout(() => {
-      setMessages((prev) => [
-        ...prev,
-        { id: nextId(), role: "assistant", content: mockFollowUpResponse(activeProvider) },
-      ])
-      setIsThinking(false)
-    }, 700)
+    runGenerate(text, history)
   }
 
   const activeProvider = PROVIDERS.find((p) => p.id === provider)!
@@ -142,11 +147,14 @@ export function Sidebar({
         "animate-in fade-in-0 zoom-in-95 slide-in-from-bottom-2 duration-150"
       )}
       style={{
-        // Read from the refs (not React state) so a re-render caused by
+        // Position via transform (compositor-only, no layout recalc); size
+        // still needs real width/height since it affects child layout.
+        // Both read from refs (not React state) so a re-render caused by
         // unrelated state (typing, new messages, …) reflects wherever the
         // sidebar currently is/was resized to, instead of snapping back.
-        left: getPosition().x,
-        top: getPosition().y,
+        left: 0,
+        top: 0,
+        transform: `translate(${getPosition().x}px, ${getPosition().y}px)`,
         width: getSize().width,
         height: getSize().height,
       }}
@@ -161,12 +169,9 @@ export function Sidebar({
         >
           <Sparkles className="size-4 text-primary" />
           ClickBuddy
-          <Badge variant="secondary" className="ml-0.5 font-normal">
-            demo
-          </Badge>
         </div>
         <div className="flex items-center gap-1">
-          <ModelSelector value={provider} onChange={setProvider} authStatus={authMap} />
+          <ModelSelector value={provider} onChange={setProvider} connected={connectedMap} />
           <Button variant="ghost" size="icon-sm" aria-label="Close" onClick={onClose}>
             <X className="size-4" />
           </Button>
@@ -183,12 +188,8 @@ export function Sidebar({
 
       <Separator />
 
-      {authStatus !== "signed-in" ? (
-        <SignInPrompt
-          provider={activeProvider}
-          checking={authStatus === "checking"}
-          onRetry={() => runAuthCheck(provider)}
-        />
+      {!isConnected ? (
+        <ConnectProviderPrompt provider={activeProvider} />
       ) : (
         <>
           {/* Conversation */}
@@ -199,9 +200,10 @@ export function Sidebar({
                   key={message.id}
                   className={cn(
                     "max-w-[85%] rounded-lg px-3 py-2 text-sm whitespace-pre-wrap",
-                    message.role === "assistant"
-                      ? "self-start bg-muted text-foreground"
-                      : "self-end bg-primary text-primary-foreground"
+                    message.role === "assistant" && "self-start bg-muted text-foreground",
+                    message.role === "user" && "self-end bg-primary text-primary-foreground",
+                    message.role === "error" &&
+                      "self-start bg-destructive/10 text-destructive"
                   )}
                 >
                   {message.content}

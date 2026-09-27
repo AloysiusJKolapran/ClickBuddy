@@ -10,8 +10,8 @@ const MAX: Size = { width: 640, height: 800 }
 
 /**
  * Makes an element resizable via a corner handle, writing `width`/`height`
- * straight to its style during drag (see use-draggable.ts for why: avoids a
- * React re-render per pixel of movement).
+ * straight to its style (batched to one write per animation frame) instead
+ * of through React state — see use-draggable.ts for why.
  */
 export function useResizable(
   elementRef: React.RefObject<HTMLElement | null>,
@@ -24,21 +24,32 @@ export function useResizable(
     originWidth: number
     originHeight: number
   } | null>(null)
+  const rafId = useRef<number | null>(null)
+  const pendingSize = useRef<Size | null>(null)
+
+  const paint = useCallback(() => {
+    rafId.current = null
+    const next = pendingSize.current
+    if (!next) return
+    size.current = next
+    const el = elementRef.current
+    if (el) {
+      el.style.width = `${next.width}px`
+      el.style.height = `${next.height}px`
+    }
+  }, [elementRef])
 
   const apply = useCallback(
     (next: Size) => {
-      const clamped = {
+      pendingSize.current = {
         width: clamp(next.width, MIN.width, MAX.width),
         height: clamp(next.height, MIN.height, MAX.height),
       }
-      size.current = clamped
-      const el = elementRef.current
-      if (el) {
-        el.style.width = `${clamped.width}px`
-        el.style.height = `${clamped.height}px`
+      if (rafId.current === null) {
+        rafId.current = requestAnimationFrame(paint)
       }
     },
-    [elementRef]
+    [paint]
   )
 
   const onPointerDown = useCallback((e: React.PointerEvent<HTMLElement>) => {

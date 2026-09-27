@@ -8,16 +8,16 @@ import {
 import { PROVIDERS, type ProviderId } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
-function StatusDot({ signedIn }: { signedIn: boolean | undefined }) {
+function StatusDot({ connected }: { connected: boolean | undefined }) {
   return (
     <span
       className={cn(
         "size-1.5 rounded-full",
-        signedIn === true && "bg-emerald-500",
-        signedIn === false && "bg-muted-foreground/40",
-        signedIn === undefined && "bg-muted-foreground/20"
+        connected === true && "bg-emerald-500",
+        connected === false && "bg-muted-foreground/40",
+        connected === undefined && "bg-muted-foreground/20"
       )}
-      title={signedIn ? "Signed in" : "Not signed in"}
+      title={connected ? "API key connected" : "No API key saved"}
     />
   )
 }
@@ -25,11 +25,11 @@ function StatusDot({ signedIn }: { signedIn: boolean | undefined }) {
 export function ModelSelector({
   value,
   onChange,
-  authStatus,
+  connected,
 }: {
   value: ProviderId
   onChange: (provider: ProviderId) => void
-  authStatus?: Partial<Record<ProviderId, boolean>>
+  connected?: Partial<Record<ProviderId, boolean>>
 }) {
   const active = PROVIDERS.find((p) => p.id === value) ?? PROVIDERS[0]
 
@@ -63,7 +63,7 @@ export function ModelSelector({
               </span>
             </span>
             <span className="flex items-center gap-1.5">
-              <StatusDot signedIn={authStatus?.[provider.id]} />
+              <StatusDot connected={connected?.[provider.id]} />
               {provider.id === value && <Check className="size-3.5" />}
             </span>
           </DropdownMenuItem>
