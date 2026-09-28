@@ -17,14 +17,25 @@ const ACTION_ICONS: Record<QuickActionId, typeof AlignLeft> = {
 
 export function FloatingTrigger({
   rect,
+  point,
   onSelectAction,
 }: {
   rect: DOMRect
+  /** Where the pointer released (mouseup) — anchoring here instead of only
+   * the selection's bounding box keeps the trigger near the actual cursor
+   * even on a multi-line selection, where `rect` can span far above it. */
+  point: { x: number; y: number } | null
   onSelectAction: (action: QuickActionId) => void
 }) {
-  // Anchor just above the top-right of the selection, clamped to the viewport.
-  const left = Math.min(Math.max(rect.right - 18, 8), window.innerWidth - 44)
-  const top = Math.max(rect.top - 46, 8)
+  // A real gap (~2cm at 96dpi) so the trigger sits visibly near the cursor
+  // without covering the text just selected, rather than right on top of it.
+  const GAP = 72
+  const left = point
+    ? Math.min(Math.max(point.x + GAP / 2, 8), window.innerWidth - 44)
+    : Math.min(Math.max(rect.right + GAP / 2, 8), window.innerWidth - 44)
+  const top = point
+    ? Math.min(Math.max(point.y + GAP, 8), window.innerHeight - 44)
+    : Math.max(rect.top - GAP, 8)
 
   return (
     <div

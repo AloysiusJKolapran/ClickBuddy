@@ -57,6 +57,7 @@ export function App({
       {selection && !session && (
         <FloatingTrigger
           rect={selection.rect}
+          point={selection.point}
           onSelectAction={(action) =>
             setSession({ text: selection.text, range: selection.range, action })
           }

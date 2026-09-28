@@ -5,6 +5,11 @@ export interface TextSelectionInfo {
   rect: DOMRect
   /** Cloned so it stays a stable snapshot even after the live selection changes/clears. */
   range: Range
+  /** Where the pointer released when the selection was finalized (mouseup) —
+   * lets the floating trigger anchor near the actual cursor instead of only
+   * the selection's bounding box, which can sit far from the cursor on a
+   * multi-line selection. Null for keyboard-made selections. */
+  point: { x: number; y: number } | null
 }
 
 /**
@@ -16,7 +21,7 @@ export function useTextSelection(shadowRoot: ShadowRoot | null) {
   const [selection, setSelection] = useState<TextSelectionInfo | null>(null)
 
   useEffect(() => {
-    function computeSelection(): TextSelectionInfo | null {
+    function computeSelection(point: { x: number; y: number } | null): TextSelectionInfo | null {
       const sel = window.getSelection()
       if (!sel || sel.isCollapsed || sel.rangeCount === 0) return null
 
@@ -30,11 +35,15 @@ export function useTextSelection(shadowRoot: ShadowRoot | null) {
       const rect = range.getBoundingClientRect()
       if (rect.width === 0 && rect.height === 0) return null
 
-      return { text, rect, range: range.cloneRange() }
+      return { text, rect, range: range.cloneRange(), point }
     }
 
-    function handleFinalize() {
-      setSelection(computeSelection())
+    function handleMouseUp(e: MouseEvent) {
+      setSelection(computeSelection({ x: e.clientX, y: e.clientY }))
+    }
+
+    function handleKeyUp() {
+      setSelection(computeSelection(null))
     }
 
     function handleSelectionChange() {
@@ -46,15 +55,15 @@ export function useTextSelection(shadowRoot: ShadowRoot | null) {
       setSelection(null)
     }
 
-    document.addEventListener("mouseup", handleFinalize)
-    document.addEventListener("keyup", handleFinalize)
+    document.addEventListener("mouseup", handleMouseUp)
+    document.addEventListener("keyup", handleKeyUp)
     document.addEventListener("selectionchange", handleSelectionChange)
     window.addEventListener("scroll", handleScroll, true)
     window.addEventListener("resize", handleScroll)
 
     return () => {
-      document.removeEventListener("mouseup", handleFinalize)
-      document.removeEventListener("keyup", handleFinalize)
+      document.removeEventListener("mouseup", handleMouseUp)
+      document.removeEventListener("keyup", handleKeyUp)
       document.removeEventListener("selectionchange", handleSelectionChange)
       window.removeEventListener("scroll", handleScroll, true)
       window.removeEventListener("resize", handleScroll)
