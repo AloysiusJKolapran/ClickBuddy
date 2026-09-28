@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import {
+  Check,
   ExternalLink,
   FileText,
   GripVertical,
@@ -7,6 +8,7 @@ import {
   MessageSquarePlus,
   Minus,
   Quote,
+  Replace,
   Settings,
   SendHorizontal,
   X,
@@ -43,15 +45,14 @@ import {
   savePageChat,
   tabScopedKey,
 } from "@/lib/page-chats"
-import { actionInstruction, buildSystemPrompt } from "@/lib/prompts"
+import { buildSystemPrompt } from "@/lib/prompts"
+import { type PromptDef } from "@/lib/quick-actions"
 import {
   PROVIDERS,
-  QUICK_ACTIONS,
   type ApiChatMessage,
   type ChatMessage,
   type ImageAttachment,
   type ProviderId,
-  type QuickActionId,
 } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
@@ -101,7 +102,7 @@ export function Sidebar({
 }: {
   selectionText: string
   selectionRange: Range | null
-  initialAction: QuickActionId
+  initialAction: PromptDef
   autoReadPage?: boolean
   onClose: () => void
 }) {
@@ -116,6 +117,8 @@ export function Sidebar({
   const [attachedPageContent, setAttachedPageContent] = useState<PageContent | null>(null)
   const [pageContentError, setPageContentError] = useState<string | null>(null)
   const [copiedContextId, setCopiedContextId] = useState<string | null>(null)
+  const [insertedId, setInsertedId] = useState<string | null>(null)
+  const [insertError, setInsertError] = useState<string | null>(null)
   const [isThinking, setIsThinking] = useState(false)
   const [connectedMap, setConnectedMap] = useState<Partial<Record<ProviderId, boolean>>>({})
   const [modelLabelMap, setModelLabelMap] = useState<Partial<Record<ProviderId, string>>>({})
@@ -229,6 +232,23 @@ export function Sidebar({
         window.setTimeout(() => setCopiedContextId((id) => (id === uptoMessageId ? null : id)), 2000)
       })
       .catch(() => {})
+  }
+
+  // Replaces the original page selection with the AI's rewritten text —
+  // only offered on replies from "insertable" quick actions (rewrite/fix/
+  // draft prompts, see quick-actions.ts). Operates on the live Range, which
+  // still points at the real DOM nodes even though it's a clone (cloning a
+  // Range copies its boundary points, not the underlying nodes).
+  function handleInsert(messageId: string, text: string) {
+    if (!selectionRange) return
+    try {
+      selectionRange.deleteContents()
+      selectionRange.insertNode(document.createTextNode(text))
+      setInsertedId(messageId)
+      setInsertError(null)
+    } catch {
+      setInsertError("Couldn't insert — the original text may have changed on the page.")
+    }
   }
 
   async function handleAttachFile(file: File | null | undefined) {
@@ -347,7 +367,12 @@ export function Sidebar({
   const isConnected = Boolean(connectedMap[provider])
 
   const runGenerate = useCallback(
-    (userPrompt: string, history: ApiChatMessage[], image?: ImageAttachment) => {
+    (
+      userPrompt: string,
+      history: ApiChatMessage[],
+      image?: ImageAttachment,
+      opts?: { insertable?: boolean }
+    ) => {
       setIsThinking(true)
       generateReply({
         provider,
@@ -371,7 +396,12 @@ export function Sidebar({
               content: `${response.fellBackFrom} was busy — switched to ${response.modelUsed}.`,
             })
           }
-          next.push({ id: nextId(), role: "assistant", content: response.text })
+          next.push({
+            id: nextId(),
+            role: "assistant",
+            content: response.text,
+            insertable: opts?.insertable,
+          })
           return next
         })
         setIsThinking(false)
@@ -402,7 +432,7 @@ export function Sidebar({
   useEffect(() => {
     if (!isConnected || !isRestored || hasSeededRef.current) return
     hasSeededRef.current = true
-    if (initialAction === "ask") {
+    if (initialAction.instruction === null) {
       if (autoReadPage) {
         const content = extractPageContent()
         if (!content) {
@@ -434,10 +464,11 @@ export function Sidebar({
       textareaRef.current?.focus()
       return
     }
-    const actionLabel = QUICK_ACTIONS.find((a) => a.id === initialAction)!.label
     const priorHistory = toApiHistory(messages)
-    setMessages((prev) => [...prev, { id: nextId(), role: "user", content: actionLabel }])
-    runGenerate(actionInstruction(initialAction), priorHistory)
+    setMessages((prev) => [...prev, { id: nextId(), role: "user", content: initialAction.label }])
+    runGenerate(initialAction.instruction, priorHistory, undefined, {
+      insertable: initialAction.insertable,
+    })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isConnected, isRestored])
 
@@ -720,6 +751,31 @@ export function Sidebar({
                       </div>
                     )}
                     <Markdown content={message.content} />
+                    {message.role === "assistant" && message.insertable && (
+                      <>
+                        <Button
+                          size="xs"
+                          variant="secondary"
+                          disabled={!selectionRange || insertedId === message.id}
+                          onClick={() => handleInsert(message.id, message.content)}
+                          className="mt-1.5"
+                          title="Replace the text you selected on the page with this"
+                        >
+                          {insertedId === message.id ? (
+                            <>
+                              <Check className="size-3" /> Inserted
+                            </>
+                          ) : (
+                            <>
+                              <Replace className="size-3" /> Insert
+                            </>
+                          )}
+                        </Button>
+                        {insertError && insertedId !== message.id && (
+                          <p className="mt-1 text-[11px] text-destructive">{insertError}</p>
+                        )}
+                      </>
+                    )}
                     {message.role === "assistant" && (
                       <a
                         href={activeProvider.webAppUrl}

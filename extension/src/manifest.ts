@@ -4,7 +4,7 @@ export default defineManifest({
   manifest_version: 3,
   name: "ClickBuddy — AI Reading & Writing Assistant",
   short_name: "ClickBuddy",
-  version: "0.1.24",
+  version: "0.1.25",
   description:
     "Highlight text anywhere to summarize, explain, or chat with ChatGPT, Claude, or Gemini.",
   icons: {

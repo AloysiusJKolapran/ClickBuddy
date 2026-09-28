@@ -4,12 +4,12 @@ import { useTheme } from "@/lib/theme"
 import { FloatingTrigger } from "@/content/components/floating-trigger"
 import { Sidebar } from "@/content/components/sidebar"
 import type { OpenAskMessage } from "@/lib/messaging"
-import type { QuickActionId } from "@/lib/types"
+import { ASK_ACTION, type PromptDef } from "@/lib/quick-actions"
 
 interface Session {
   text: string
   range: Range | null
-  action: QuickActionId
+  action: PromptDef
   autoReadPage?: boolean
 }
 
@@ -43,8 +43,8 @@ export function App({
         const current = selectionRef.current
         setSession(
           current && !message.readPage
-            ? { text: current.text, range: current.range, action: "ask" }
-            : { text: "", range: null, action: "ask", autoReadPage: message.readPage }
+            ? { text: current.text, range: current.range, action: ASK_ACTION }
+            : { text: "", range: null, action: ASK_ACTION, autoReadPage: message.readPage }
         )
       }
     }

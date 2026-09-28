@@ -1,18 +1,48 @@
-import { AlignLeft, Lightbulb, StickyNote, MessageCircleQuestion } from "lucide-react"
+import { useEffect, useState } from "react"
+import {
+  AlignLeft,
+  Lightbulb,
+  Mail,
+  MessageCircleQuestion,
+  MessageSquareText,
+  SpellCheck,
+  StickyNote,
+  Wand2,
+} from "lucide-react"
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover"
 import { MASCOT_FACE_URL } from "@/lib/brand"
-import { QUICK_ACTIONS, type QuickActionId } from "@/lib/types"
+import {
+  DEFAULT_QUICK_ACTIONS_CONFIG,
+  getQuickActionsConfig,
+  getVisiblePrompts,
+  onQuickActionsConfigChanged,
+  type PromptDef,
+} from "@/lib/quick-actions"
 import { cn } from "@/lib/utils"
 
-const ACTION_ICONS: Record<QuickActionId, typeof AlignLeft> = {
+const ACTION_ICONS: Record<string, typeof AlignLeft> = {
   summarize: AlignLeft,
   explain: Lightbulb,
+  improve: Wand2,
+  grammar: SpellCheck,
+  email: Mail,
   notes: StickyNote,
   ask: MessageCircleQuestion,
+}
+
+function useQuickActionsMenu(): PromptDef[] {
+  const [prompts, setPrompts] = useState<PromptDef[]>(() =>
+    getVisiblePrompts(DEFAULT_QUICK_ACTIONS_CONFIG)
+  )
+  useEffect(() => {
+    getQuickActionsConfig().then((config) => setPrompts(getVisiblePrompts(config)))
+    return onQuickActionsConfigChanged((config) => setPrompts(getVisiblePrompts(config)))
+  }, [])
+  return prompts
 }
 
 export function FloatingTrigger({
@@ -25,8 +55,9 @@ export function FloatingTrigger({
    * the selection's bounding box keeps the trigger near the actual cursor
    * even on a multi-line selection, where `rect` can span far above it. */
   point: { x: number; y: number } | null
-  onSelectAction: (action: QuickActionId) => void
+  onSelectAction: (action: PromptDef) => void
 }) {
+  const actions = useQuickActionsMenu()
   // A real gap (~2cm at 96dpi) so the trigger sits visibly near the cursor
   // without covering the text just selected, rather than right on top of it.
   const GAP = 72
@@ -62,13 +93,13 @@ export function FloatingTrigger({
           align="start"
           sideOffset={8}
         >
-          {QUICK_ACTIONS.map((action) => {
-            const Icon = ACTION_ICONS[action.id]
+          {actions.map((action) => {
+            const Icon = ACTION_ICONS[action.id] ?? MessageSquareText
             return (
               <button
                 key={action.id}
                 type="button"
-                onClick={() => onSelectAction(action.id)}
+                onClick={() => onSelectAction(action)}
                 className={cn(
                   "flex w-full items-start gap-2.5 rounded-md px-2 py-1.5 text-left",
                   "hover:bg-accent hover:text-accent-foreground",

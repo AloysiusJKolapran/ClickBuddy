@@ -44,37 +44,6 @@ export const PROVIDERS: ProviderInfo[] = [
   },
 ]
 
-export type QuickActionId = "summarize" | "explain" | "notes" | "ask"
-
-export interface QuickActionInfo {
-  id: QuickActionId
-  label: string
-  description: string
-}
-
-export const QUICK_ACTIONS: QuickActionInfo[] = [
-  {
-    id: "summarize",
-    label: "Summarize",
-    description: "Condense into key takeaways",
-  },
-  {
-    id: "explain",
-    label: "Explain",
-    description: "Simplify concepts, code, or jargon",
-  },
-  {
-    id: "notes",
-    label: "Add to Notes",
-    description: "Extract actionable bullet points",
-  },
-  {
-    id: "ask",
-    label: "Ask a question",
-    description: "Type your own question about this",
-  },
-]
-
 export interface ChatMessage {
   id: string
   role: "user" | "assistant" | "error" | "system"
@@ -83,6 +52,10 @@ export interface ChatMessage {
   imageDataUrl?: string
   /** Set when this message included the full page's content, for a small "📄 <title>" label in the bubble. */
   pageContentTitle?: string
+  /** True for a reply from an "insertable" quick action (see quick-actions.ts)
+   * — shows an Insert button that replaces the original page selection with
+   * this text. */
+  insertable?: boolean
 }
 
 /** An image attached to the *current* outgoing message only — past
