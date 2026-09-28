@@ -521,7 +521,11 @@ export function Sidebar({
         className={cn(
           "fixed z-50 flex cursor-grab items-center justify-center rounded-full active:cursor-grabbing",
           "bg-primary text-primary-foreground shadow-2xl ring-1 ring-foreground/10",
-          "transition-transform duration-150 hover:scale-105",
+          // No transition on this element — its position is driven by direct
+          // style writes every animation frame while dragging (see
+          // useWindowFrame). A CSS transition on `transform` would keep
+          // interpolating each of those writes, making the pill visibly lag
+          // and rubber-band behind the pointer instead of tracking it 1:1.
           "animate-in fade-in-0 zoom-in-95"
         )}
         style={{
