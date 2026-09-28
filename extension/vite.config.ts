@@ -13,6 +13,17 @@ export default defineConfig({
       '@': path.resolve(import.meta.dirname, './src'),
     },
   },
+  build: {
+    rollupOptions: {
+      // chat.html isn't referenced by any manifest field CRXJS scans (unlike
+      // index.html/options.html via action/options_page) — it's only ever
+      // opened imperatively via chrome.tabs.create, so it needs to be added
+      // as a build input explicitly or Vite never bundles it.
+      input: {
+        chat: path.resolve(import.meta.dirname, 'chat.html'),
+      },
+    },
+  },
   server: {
     port: 5173,
     strictPort: true,

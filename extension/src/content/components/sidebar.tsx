@@ -5,11 +5,10 @@ import {
   GripVertical,
   ImagePlus,
   MessageSquarePlus,
-  Minimize2,
+  Minus,
   Quote,
   Settings,
   SendHorizontal,
-  Sparkles,
   X,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -27,7 +26,7 @@ import {
 } from "@/hooks/use-window-frame"
 import { clearPageHighlight, locateOnPage } from "@/content/locate-on-page"
 import { extractPageContent, type PageContent } from "@/content/read-page"
-import { generateReply, getTabId, openOptionsPage } from "@/lib/messaging"
+import { generateReply, getTabId, openHomePage, openOptionsPage } from "@/lib/messaging"
 import { fileToImageAttachment, imageFromClipboard } from "@/lib/image"
 import { BRAND_ICON_URL } from "@/lib/brand"
 import {
@@ -37,7 +36,12 @@ import {
   onProviderSettingsChanged,
   pickDefaultProvider,
 } from "@/lib/settings"
-import { getPageChat, savePageChat } from "@/lib/page-chats"
+import {
+  archiveAndClearTabChat,
+  getPageChat,
+  savePageChat,
+  tabScopedKey,
+} from "@/lib/page-chats"
 import { actionInstruction, buildSystemPrompt } from "@/lib/prompts"
 import {
   PROVIDERS,
@@ -120,6 +124,7 @@ export function Sidebar({
   const hasSeededRef = useRef(false)
   const preMinimizeFrameRef = useRef<Frame | null>(null)
   const pillDragStartRef = useRef<{ x: number; y: number } | null>(null)
+  const pillHasMovedRef = useRef(false)
   const pageUrlRef = useRef(window.location.href)
   // Falls back to a shared "unknown" bucket if the tab id can't be
   // determined (should be rare) — degrades to the old URL-only scoping
@@ -168,6 +173,9 @@ export function Sidebar({
   }
 
   function handleNewChat() {
+    // Same as Close: the conversation isn't lost, just archived — reachable
+    // later from the Home page instead of sitting in this now-cleared slot.
+    void archiveAndClearTabChat(tabIdRef.current, pageUrlRef.current)
     clearPageHighlight()
     setMessages([])
     setActiveSelectionText(undefined)
@@ -303,12 +311,22 @@ export function Sidebar({
     el.scrollTo({ top: el.scrollHeight, behavior: "smooth" })
   }, [messages, isThinking])
 
+  // Close always ends the session for good — the next open on this page (a
+  // new selection, "Ask ClickBuddy", whatever) starts fresh instead of
+  // restoring what's being closed. The conversation isn't lost, just moved:
+  // it's archived under its own id, visible from the ClickBuddy Home page.
+  function handleClose() {
+    void archiveAndClearTabChat(tabIdRef.current, pageUrlRef.current)
+    onClose()
+  }
+
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose()
+      if (e.key === "Escape") handleClose()
     }
     document.addEventListener("keydown", onKeyDown)
     return () => document.removeEventListener("keydown", onKeyDown)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [onClose])
 
   // Stop highlighting the page passage once the sidebar itself goes away.
@@ -446,19 +464,33 @@ export function Sidebar({
   if (isMinimized) {
     const handlePillPointerDown = (e: React.PointerEvent<HTMLElement>) => {
       pillDragStartRef.current = { x: e.clientX, y: e.clientY }
+      pillHasMovedRef.current = false
       moveHandleProps.onPointerDown(e)
     }
-    const handlePillPointerUp = (e: React.PointerEvent<HTMLElement>) => {
+    const handlePillPointerMove = (e: React.PointerEvent<HTMLElement>) => {
       const start = pillDragStartRef.current
-      pillDragStartRef.current = null
-      moveHandleProps.onPointerUp(e)
-      // Anything past a tiny wiggle counts as a drag, not a click-to-restore.
-      if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 6) {
-        toggleMinimize()
+      if (!start) return
+      // Don't move the pill at all until the pointer has actually traveled
+      // past a small threshold — forwarding every pointermove unconditionally
+      // (as a plain drag handle does) nudges the frame by a pixel or two on
+      // every single click, since a "stationary" click is never perfectly
+      // zero-movement. That's what made the pill look like it was drifting.
+      if (!pillHasMovedRef.current) {
+        if (Math.hypot(e.clientX - start.x, e.clientY - start.y) < 6) return
+        pillHasMovedRef.current = true
       }
+      moveHandleProps.onPointerMove(e)
+    }
+    const handlePillPointerUp = (e: React.PointerEvent<HTMLElement>) => {
+      const wasDrag = pillHasMovedRef.current
+      pillDragStartRef.current = null
+      pillHasMovedRef.current = false
+      moveHandleProps.onPointerUp(e)
+      if (!wasDrag) toggleMinimize()
     }
     const handlePillPointerCancel = (e: React.PointerEvent<HTMLElement>) => {
       pillDragStartRef.current = null
+      pillHasMovedRef.current = false
       moveHandleProps.onPointerCancel(e)
     }
 
@@ -470,7 +502,7 @@ export function Sidebar({
         aria-label="Restore ClickBuddy"
         title="Drag to move, click to restore"
         onPointerDown={handlePillPointerDown}
-        onPointerMove={moveHandleProps.onPointerMove}
+        onPointerMove={handlePillPointerMove}
         onPointerUp={handlePillPointerUp}
         onPointerCancel={handlePillPointerCancel}
         onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && toggleMinimize()}
@@ -490,7 +522,7 @@ export function Sidebar({
         }}
         data-clickbuddy-ignore
       >
-        <Sparkles className="size-5" />
+        <img src={BRAND_ICON_URL} alt="" className="size-7 rounded-full" draggable={false} />
       </div>
     )
   }
@@ -520,11 +552,18 @@ export function Sidebar({
       {/* Header — the title area is the drag handle; it's a sibling of the
           controls, not an ancestor, so dragging can never swallow their clicks. */}
       <div className="flex items-center justify-between gap-2 px-3 py-2">
+        <button
+          type="button"
+          onClick={() => openHomePage(tabScopedKey(tabIdRef.current, pageUrlRef.current))}
+          title="Open ClickBuddy Home — full chat history and a normal chat, in its own tab"
+          className="flex shrink-0 items-center"
+        >
+          <img src={BRAND_ICON_URL} alt="ClickBuddy Home" className="size-4" draggable={false} />
+        </button>
         <div
-          className="flex min-w-0 flex-1 cursor-grab items-center gap-1.5 self-stretch font-medium active:cursor-grabbing"
+          className="flex min-w-0 flex-1 cursor-grab items-center self-stretch font-medium active:cursor-grabbing"
           {...moveHandleProps}
         >
-          <img src={BRAND_ICON_URL} alt="" className="size-4 shrink-0" />
           <span className="truncate">ClickBuddy</span>
         </div>
         <div className="flex shrink-0 items-center gap-1">
@@ -550,14 +589,14 @@ export function Sidebar({
             title="Minimize (keeps this chat — drag or click the bubble to bring it back)"
             onClick={toggleMinimize}
           >
-            <Minimize2 className="size-4" />
+            <Minus className="size-4" />
           </Button>
           <Button
             variant="ghost"
             size="icon-sm"
             aria-label="Close"
-            title="Close (ends this chat session)"
-            onClick={onClose}
+            title="Close — ends this chat; find it later from the ClickBuddy Home page"
+            onClick={handleClose}
           >
             <X className="size-4" />
           </Button>
@@ -764,10 +803,19 @@ export function Sidebar({
               variant="ghost"
               size="icon"
               aria-label="Read entire page"
-              title="Attach this page's content so you can ask about it"
+              title={
+                attachedPageContent
+                  ? "Page attached — double-click to remove"
+                  : "Attach this page's content so you can ask about it"
+              }
               onClick={handleReadPage}
+              onDoubleClick={() => setAttachedPageContent(null)}
+              className="relative"
             >
               <FileText className="size-4" />
+              {attachedPageContent && (
+                <span className="absolute top-1 right-1 size-1.5 rounded-full bg-muted-foreground" />
+              )}
             </Button>
             <Textarea
               ref={textareaRef}

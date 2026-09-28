@@ -24,6 +24,12 @@ export interface GetTabIdMessage {
   type: "get-tab-id"
 }
 
+export interface OpenHomeMessage {
+  type: "open-home"
+  /** Deep-links straight to this conversation instead of the Home page's default (most recent/new chat). */
+  chatId?: string
+}
+
 export type GenerateResponse =
   | { ok: true; text: string; modelUsed: string; fellBackFrom?: string }
   | { ok: false; error: string }
@@ -79,6 +85,16 @@ function describeMessagingError(raw: string | undefined): string {
     return "ClickBuddy was updated in the background — refresh this page (not just the extension) to reconnect, then try again."
   }
   return raw || "Extension error"
+}
+
+/** Content-script side: opens the ClickBuddy Home page (full chat history + a normal chat) in a new tab — content scripts can't call chrome.tabs directly, so this routes through the background worker. Pass the current conversation's storage id to deep-link straight to it. */
+export function openHomePage(chatId?: string) {
+  try {
+    const message: OpenHomeMessage = { type: "open-home", chatId }
+    chrome.runtime.sendMessage(message)
+  } catch {
+    // Stale content script after an extension reload — a page refresh reconnects it.
+  }
 }
 
 /**

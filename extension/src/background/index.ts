@@ -5,10 +5,11 @@ import type {
   GenerateMessage,
   GenerateResponse,
   GetTabIdMessage,
+  OpenHomeMessage,
   OpenOptionsMessage,
 } from "@/lib/messaging"
 
-type IncomingMessage = GenerateMessage | OpenOptionsMessage | GetTabIdMessage
+type IncomingMessage = GenerateMessage | OpenOptionsMessage | GetTabIdMessage | OpenHomeMessage
 
 // The keyboard shortcut set in the manifest (rebindable at
 // chrome://extensions/shortcuts) — same "open ClickBuddy" the popup button
@@ -34,6 +35,12 @@ chrome.runtime.onMessage.addListener((message: IncomingMessage, sender, sendResp
     // and can't fail on a manifest options_page/options_ui quirk the way
     // chrome.runtime.openOptionsPage() can.
     chrome.tabs.create({ url: chrome.runtime.getURL("options.html") })
+    return undefined
+  }
+
+  if (message?.type === "open-home") {
+    const query = message.chatId ? `?open=${encodeURIComponent(message.chatId)}` : ""
+    chrome.tabs.create({ url: chrome.runtime.getURL(`chat.html${query}`) })
     return undefined
   }
 
