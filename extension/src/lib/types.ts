@@ -81,6 +81,8 @@ export interface ChatMessage {
   content: string
   /** A data URL, so an attached image renders as a thumbnail in the bubble. */
   imageDataUrl?: string
+  /** Set when this message included the full page's content, for a small "📄 <title>" label in the bubble. */
+  pageContentTitle?: string
 }
 
 /** An image attached to the *current* outgoing message only — past

@@ -16,6 +16,8 @@ export interface OpenOptionsMessage {
 
 export interface OpenAskMessage {
   type: "open-ask"
+  /** True for the popup/keyboard-shortcut "Read this page" entry point — the sidebar auto-extracts + summarizes the page instead of waiting on a typed question. */
+  readPage?: boolean
 }
 
 export interface GetTabIdMessage {
@@ -48,18 +50,18 @@ export function openOptionsPage() {
  * Silently does nothing on a tab with no content script (chrome:// pages,
  * the Web Store, etc.) since there's nothing there to open.
  */
-export function sendOpenAskToTab(tabId: number) {
-  const message: OpenAskMessage = { type: "open-ask" }
+export function sendOpenAskToTab(tabId: number, readPage = false) {
+  const message: OpenAskMessage = { type: "open-ask", readPage }
   chrome.tabs.sendMessage(tabId, message, () => {
     void chrome.runtime.lastError // swallow "Receiving end does not exist"
   })
 }
 
 /** Same as `sendOpenAskToTab`, targeting whichever tab is currently active/focused. */
-export function sendOpenAsk() {
+export function sendOpenAsk(readPage = false) {
   chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
     const tabId = tabs[0]?.id
-    if (tabId !== undefined) sendOpenAskToTab(tabId)
+    if (tabId !== undefined) sendOpenAskToTab(tabId, readPage)
   })
 }
 

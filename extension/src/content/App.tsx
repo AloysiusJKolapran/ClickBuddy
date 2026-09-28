@@ -9,6 +9,7 @@ interface Session {
   text: string
   range: Range | null
   action: QuickActionId
+  autoReadPage?: boolean
 }
 
 export function App({ shadowRoot }: { shadowRoot: ShadowRoot }) {
@@ -23,17 +24,18 @@ export function App({ shadowRoot }: { shadowRoot: ShadowRoot }) {
     selectionRef.current = selection
   }, [selection])
 
-  // The toolbar popup's "Ask ClickBuddy" button and the keyboard shortcut
-  // both send this — open based on whatever's currently selected, or a
-  // blank composer if nothing is.
+  // The toolbar popup's "Ask ClickBuddy"/"Read this page" buttons and the
+  // keyboard shortcut all send this — open based on whatever's currently
+  // selected, or a blank composer if nothing is (unless readPage is set,
+  // which pulls in the whole page instead of waiting on a selection).
   useEffect(() => {
     function listener(message: OpenAskMessage) {
       if (message?.type === "open-ask") {
         const current = selectionRef.current
         setSession(
-          current
+          current && !message.readPage
             ? { text: current.text, range: current.range, action: "ask" }
-            : { text: "", range: null, action: "ask" }
+            : { text: "", range: null, action: "ask", autoReadPage: message.readPage }
         )
       }
     }
@@ -56,6 +58,7 @@ export function App({ shadowRoot }: { shadowRoot: ShadowRoot }) {
           selectionText={session.text}
           selectionRange={session.range}
           initialAction={session.action}
+          autoReadPage={session.autoReadPage}
           onClose={() => setSession(null)}
         />
       )}

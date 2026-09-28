@@ -1,7 +1,7 @@
 import { StrictMode, useEffect, useState } from "react"
 import { createRoot } from "react-dom/client"
 import "./index.css"
-import { MessageCircleQuestion } from "lucide-react"
+import { FileText, MessageCircleQuestion } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { sendOpenAsk, openOptionsPage } from "@/lib/messaging"
 import { getRecentPageChats, reopenChat, relativeTime, type PageChat } from "@/lib/chat-history"
@@ -66,6 +66,17 @@ function Popup() {
       >
         <MessageCircleQuestion className="size-4" />
         Ask ClickBuddy
+      </Button>
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() => {
+          sendOpenAsk(true)
+          window.close()
+        }}
+      >
+        <FileText className="size-4" />
+        Read this page
       </Button>
       <Button size="sm" variant="outline" onClick={openOptionsPage}>
         Connect ChatGPT / Claude / Gemini

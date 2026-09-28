@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import {
   ExternalLink,
+  FileText,
   GripVertical,
   ImagePlus,
   MessageSquarePlus,
@@ -25,6 +26,7 @@ import {
   type ResizeDirection,
 } from "@/hooks/use-window-frame"
 import { clearPageHighlight, locateOnPage } from "@/content/locate-on-page"
+import { extractPageContent, type PageContent } from "@/content/read-page"
 import { generateReply, getTabId, openOptionsPage } from "@/lib/messaging"
 import { fileToImageAttachment, imageFromClipboard } from "@/lib/image"
 import { BRAND_ICON_URL } from "@/lib/brand"
@@ -62,6 +64,16 @@ function toApiHistory(messages: ChatMessage[]): ApiChatMessage[] {
     .map((m) => ({ role: m.role, content: m.content }))
 }
 
+// Page content rides along in the *prompt text* itself, not a dedicated API
+// field (unlike images) — none of these providers have a "document" content
+// part, so plain text-stuffing is the actually-portable way to hand over
+// extracted page content across all three. One-shot like images: it's
+// folded into this one outgoing message, never replayed via `history`.
+function withPageContent(text: string, pageContent: PageContent | null): string {
+  if (!pageContent) return text
+  return `Page content ("${pageContent.title}", ~${pageContent.wordCount} words):\n"""${pageContent.text}"""\n\n${text}`
+}
+
 const DEFAULT_SIZE = { width: 380, height: 520 }
 const PILL_SIZE = 48
 
@@ -79,11 +91,13 @@ export function Sidebar({
   selectionText,
   selectionRange,
   initialAction,
+  autoReadPage,
   onClose,
 }: {
   selectionText: string
   selectionRange: Range | null
   initialAction: QuickActionId
+  autoReadPage?: boolean
   onClose: () => void
 }) {
   const [provider, setProvider] = useState<ProviderId>("anthropic")
@@ -94,6 +108,8 @@ export function Sidebar({
   const [draft, setDraft] = useState("")
   const [attachedImage, setAttachedImage] = useState<ImageAttachment | null>(null)
   const [imageError, setImageError] = useState<string | null>(null)
+  const [attachedPageContent, setAttachedPageContent] = useState<PageContent | null>(null)
+  const [pageContentError, setPageContentError] = useState<string | null>(null)
   const [copiedContextId, setCopiedContextId] = useState<string | null>(null)
   const [isThinking, setIsThinking] = useState(false)
   const [connectedMap, setConnectedMap] = useState<Partial<Record<ProviderId, boolean>>>({})
@@ -158,6 +174,18 @@ export function Sidebar({
     setDraft("")
     setAttachedImage(null)
     setImageError(null)
+    setAttachedPageContent(null)
+    setPageContentError(null)
+  }
+
+  function handleReadPage() {
+    setPageContentError(null)
+    const content = extractPageContent()
+    if (!content) {
+      setPageContentError("Couldn't extract readable content from this page.")
+      return
+    }
+    setAttachedPageContent(content)
   }
 
   // None of these providers' web apps support prefilling their chat box via
@@ -345,6 +373,34 @@ export function Sidebar({
     if (!isConnected || !isRestored || hasSeededRef.current) return
     hasSeededRef.current = true
     if (initialAction === "ask") {
+      if (autoReadPage) {
+        const content = extractPageContent()
+        if (!content) {
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: nextId(),
+              role: "error",
+              content: "Couldn't extract readable content from this page.",
+            },
+          ])
+          return
+        }
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: nextId(),
+            role: "user",
+            content: "Summarize this page.",
+            pageContentTitle: content.title,
+          },
+        ])
+        runGenerate(
+          withPageContent("Summarize this page into key points.", content),
+          toApiHistory(messages)
+        )
+        return
+      }
       textareaRef.current?.focus()
       return
     }
@@ -357,22 +413,27 @@ export function Sidebar({
 
   function handleSend() {
     const text = draft.trim()
-    if ((!text && !attachedImage) || isThinking || !isConnected) return
+    if ((!text && !attachedImage && !attachedPageContent) || isThinking || !isConnected) return
 
     const history = toApiHistory(messages)
     const image = attachedImage
+    const pageContent = attachedPageContent
+    const displayText = text || (pageContent ? "Summarize this page." : "(sent an image)")
     setMessages((prev) => [
       ...prev,
       {
         id: nextId(),
         role: "user",
-        content: text || "(sent an image)",
+        content: displayText,
         imageDataUrl: image?.dataUrl,
+        pageContentTitle: pageContent?.title,
       },
     ])
     setDraft("")
     setAttachedImage(null)
-    runGenerate(text || "Describe or analyze this image.", history, image ?? undefined)
+    setAttachedPageContent(null)
+    const fallbackText = pageContent ? "Summarize this page into key points." : "Describe or analyze this image."
+    runGenerate(withPageContent(text || fallbackText, pageContent), history, image ?? undefined)
   }
 
   const activeProvider = PROVIDERS.find((p) => p.id === provider)!
@@ -597,6 +658,12 @@ export function Sidebar({
                         className="mb-1.5 max-h-40 rounded-md object-contain"
                       />
                     )}
+                    {message.pageContentTitle && (
+                      <div className="mb-1.5 flex items-center gap-1 text-xs opacity-80">
+                        <FileText className="size-3 shrink-0" />
+                        <span className="truncate">{message.pageContentTitle}</span>
+                      </div>
+                    )}
                     <Markdown content={message.content} />
                     {message.role === "assistant" && (
                       <a
@@ -632,6 +699,9 @@ export function Sidebar({
           <Separator />
 
           {imageError && <p className="px-2.5 pt-2 text-xs text-destructive">{imageError}</p>}
+          {pageContentError && (
+            <p className="px-2.5 pt-2 text-xs text-destructive">{pageContentError}</p>
+          )}
 
           {attachedImage && (
             <div className="flex items-center gap-2 px-2.5 pt-2">
@@ -646,6 +716,23 @@ export function Sidebar({
                 size="icon-xs"
                 aria-label="Remove attached image"
                 onClick={() => setAttachedImage(null)}
+              >
+                <X className="size-3.5" />
+              </Button>
+            </div>
+          )}
+
+          {attachedPageContent && (
+            <div className="flex items-center gap-2 px-2.5 pt-2">
+              <FileText className="size-4 shrink-0 text-muted-foreground" />
+              <span className="truncate text-xs text-muted-foreground">
+                {attachedPageContent.title} (~{attachedPageContent.wordCount} words)
+              </span>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                aria-label="Remove attached page"
+                onClick={() => setAttachedPageContent(null)}
               >
                 <X className="size-3.5" />
               </Button>
@@ -673,6 +760,15 @@ export function Sidebar({
             >
               <ImagePlus className="size-4" />
             </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Read entire page"
+              title="Attach this page's content so you can ask about it"
+              onClick={handleReadPage}
+            >
+              <FileText className="size-4" />
+            </Button>
             <Textarea
               ref={textareaRef}
               value={draft}
@@ -691,7 +787,7 @@ export function Sidebar({
             <Button
               size="icon"
               aria-label="Send"
-              disabled={(!draft.trim() && !attachedImage) || isThinking}
+              disabled={(!draft.trim() && !attachedImage && !attachedPageContent) || isThinking}
               onClick={handleSend}
             >
               <SendHorizontal className="size-4" />
