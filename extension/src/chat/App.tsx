@@ -42,11 +42,21 @@ function newChatId() {
   return `standalone:${Date.now()}:${Math.random().toString(36).slice(2)}`
 }
 
-function getGreeting(name: string) {
+function timeGreeting() {
   const hour = new Date().getHours()
-  const time = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening"
-  return name ? `${time}, ${name}` : time
+  return hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening"
 }
+
+// Five phrasings to rotate through (like Claude/Gemini's home screen) so the
+// greeting doesn't feel static every time the Home page is opened or a new
+// chat is started.
+const GREETINGS: Array<(name: string) => string> = [
+  (name) => (name ? `${timeGreeting()}, ${name}` : timeGreeting()),
+  (name) => (name ? `Welcome back, ${name}` : "Welcome back"),
+  (name) => (name ? `Hey ${name}, what's on your mind?` : "What's on your mind?"),
+  (name) => (name ? `Good to see you, ${name}` : "Good to see you"),
+  (name) => (name ? `Ready when you are, ${name}` : "Ready when you are"),
+]
 
 function toApiHistory(messages: ChatMessage[]): ApiChatMessage[] {
   return messages
@@ -73,14 +83,30 @@ export function App() {
   const [isLoaded, setIsLoaded] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
   const [displayName, setDisplayName] = useState("")
+  const [greetingIndex, setGreetingIndex] = useState(0)
+  const lastGreetingIndexRef = useRef<number | undefined>(undefined)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const viewportRef = useRef<HTMLDivElement>(null)
 
   useTheme(document.documentElement)
 
+  function rollGreeting() {
+    let index = Math.floor(Math.random() * GREETINGS.length)
+    if (index === lastGreetingIndexRef.current) {
+      index = (index + 1) % GREETINGS.length
+    }
+    lastGreetingIndexRef.current = index
+    setGreetingIndex(index)
+  }
+
+  // Picking the greeting here (mount = opening/"logging in to" the Home
+  // page) rather than baking it into initial state lets every fresh visit
+  // roll a new one instead of reusing whatever the previous render had.
   useEffect(() => {
+    rollGreeting()
     getPreferences().then((p) => setDisplayName(p.displayName))
     return onPreferencesChanged((p) => setDisplayName(p.displayName))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   useEffect(() => {
@@ -158,6 +184,7 @@ export function App() {
     setImageError(null)
     setCurrentModel(undefined)
     setShowSettings(false)
+    rollGreeting()
   }
 
   async function handleDelete(id: string, e: React.MouseEvent) {
@@ -350,7 +377,9 @@ export function App() {
             {messages.length === 0 && (
               <div className="flex flex-col items-center gap-2 self-center pt-20 text-center">
                 <img src={BRAND_ICON_URL} alt="" className="size-9 opacity-80" />
-                <p className="text-2xl font-medium text-foreground">{getGreeting(displayName)}</p>
+                <p className="text-2xl font-medium text-foreground">
+                  {GREETINGS[greetingIndex](displayName)}
+                </p>
                 <p className="text-sm text-muted-foreground">How can I help you today?</p>
               </div>
             )}
