@@ -46,7 +46,7 @@ export const BUILTIN_PROMPTS: PromptDef[] = [
     label: "Improve writing",
     description: "Rewrite for clarity and tone",
     instruction:
-      "Rewrite the passage above to improve its clarity, grammar, and tone, while preserving its original meaning and intent. Reply with only the rewritten text — no preamble, no explanation.",
+      "Rewrite the passage above for clarity, grammar, and tone, keeping its original meaning. Reply with only the rewritten text — no preamble.",
     insertable: true,
     builtin: true,
   },
@@ -55,7 +55,7 @@ export const BUILTIN_PROMPTS: PromptDef[] = [
     label: "Fix grammar & spelling",
     description: "Correct errors, keep the wording",
     instruction:
-      "Fix only the grammar, spelling, and punctuation in the passage above, without otherwise changing its wording, tone, or meaning. Reply with only the corrected text — no preamble, no explanation.",
+      "Fix only the grammar, spelling, and punctuation in the passage above — keep the wording, tone, and meaning otherwise unchanged. Reply with only the corrected text — no preamble.",
     insertable: true,
     builtin: true,
   },
@@ -64,7 +64,16 @@ export const BUILTIN_PROMPTS: PromptDef[] = [
     label: "Write an email",
     description: "Turn notes into a full draft",
     instruction:
-      "Draft a polished, professional email based on the passage above (treat it as rough notes or a draft to turn into a complete email). Reply with only the email text — no preamble, no explanation.",
+      "Draft a polished, professional email from the passage above (treat it as rough notes to expand into a full email). Reply with only the email text — no preamble.",
+    insertable: true,
+    builtin: true,
+  },
+  {
+    id: "reply",
+    label: "Suggest reply",
+    description: "Draft a reply to this thread",
+    instruction:
+      "The passage above is an email or ticket/issue thread (oldest message first). Using the whole thread for context, draft an appropriate reply to its most recent message. Reply with only the reply text — no preamble.",
     insertable: true,
     builtin: true,
   },

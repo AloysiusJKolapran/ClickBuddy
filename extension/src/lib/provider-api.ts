@@ -38,6 +38,12 @@ const OVERLOAD_STATUS = new Set([429, 500, 502, 503, 504, 529])
 const RETRYABLE_MESSAGE =
   /overloaded?|high demand|capacity|unavailable|rate.?limit|try again|not enabled for this model|not supported for this model|does not support|no longer available|empty response|no response returned|safety filters/i
 
+// Plenty for every quick action and chat reply this extension sends (all
+// short-form: summaries, explanations, rewrites, drafts) — capping it bounds
+// worst-case latency and cost instead of trusting each provider's default
+// (which is usually "whatever fits in the remaining context window").
+const MAX_OUTPUT_TOKENS = 1024
+
 export function isRetryableOnAnotherModel(error: unknown): boolean {
   if (!(error instanceof ProviderApiError)) return false
   return OVERLOAD_STATUS.has(error.status) || RETRYABLE_MESSAGE.test(error.message)
@@ -72,6 +78,16 @@ async function generateOpenAI(params: GenerateParams): Promise<string> {
     },
     body: JSON.stringify({
       model: params.model,
+      // Bounded the same way as the Anthropic call below — without a cap
+      // this provider defaults to the model's full remaining context, which
+      // on a runaway/repetitive completion means paying for (and waiting
+      // on) far more output than any quick action or chat reply here needs.
+      // The reasoning ("o"-series) models reject `max_tokens` outright and
+      // need `max_completion_tokens` instead, so the key has to vary by
+      // model rather than always being the same field.
+      ...(/^o\d/i.test(params.model)
+        ? { max_completion_tokens: MAX_OUTPUT_TOKENS }
+        : { max_tokens: MAX_OUTPUT_TOKENS }),
       messages: [
         { role: "system", content: params.systemPrompt },
         ...params.history.map((m) => ({ role: m.role, content: m.content })),
@@ -115,7 +131,7 @@ async function generateAnthropic(params: GenerateParams): Promise<string> {
     },
     body: JSON.stringify({
       model: params.model,
-      max_tokens: 1024,
+      max_tokens: MAX_OUTPUT_TOKENS,
       system: params.systemPrompt,
       messages: [
         ...params.history.map((m) => ({ role: m.role, content: m.content })),
@@ -170,6 +186,11 @@ async function generateGoogle(params: GenerateParams): Promise<string> {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
+        // No maxOutputTokens cap here on purpose: Gemini's "thinking" models
+        // count their internal reasoning against that same budget, so a low
+        // cap can silently eat the whole thing and come back with an empty
+        // response (exactly the class of bug this provider already needed
+        // several fixes for) — left unbounded rather than risk reintroducing it.
         contents: [{ role: "user", parts: userParts }],
       }),
     }

@@ -5,6 +5,7 @@ import {
   Mail,
   MessageCircleQuestion,
   MessageSquareText,
+  Reply,
   SpellCheck,
   StickyNote,
   Wand2,
@@ -30,6 +31,7 @@ const ACTION_ICONS: Record<string, typeof AlignLeft> = {
   improve: Wand2,
   grammar: SpellCheck,
   email: Mail,
+  reply: Reply,
   notes: StickyNote,
   ask: MessageCircleQuestion,
 }
