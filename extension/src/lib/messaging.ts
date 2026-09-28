@@ -28,8 +28,13 @@ export type GenerateResponse =
  * options) can call it — so route the request through the background worker.
  */
 export function openOptionsPage() {
-  const message: OpenOptionsMessage = { type: "open-options" }
-  chrome.runtime.sendMessage(message)
+  try {
+    const message: OpenOptionsMessage = { type: "open-options" }
+    chrome.runtime.sendMessage(message)
+  } catch {
+    // Stale content script after an extension reload — nothing to recover
+    // to from here; a page refresh is what reconnects it.
+  }
 }
 
 /**
@@ -54,18 +59,41 @@ export function sendOpenAsk() {
   })
 }
 
+/**
+ * After the extension itself is reloaded (a new build), any tab that was
+ * already open keeps running the *old* content script — its connection to
+ * the extension is severed, and chrome.runtime.sendMessage throws
+ * synchronously instead of ever reaching a response. That's unrecoverable
+ * from inside this stale script (only a real page refresh gets a fresh one
+ * talking to the current extension), so surface it plainly instead of
+ * leaving the caller hanging forever.
+ */
+function describeMessagingError(raw: string | undefined): string {
+  if (raw && /context invalidated/i.test(raw)) {
+    return "ClickBuddy was updated in the background — refresh this page (not just the extension) to reconnect, then try again."
+  }
+  return raw || "Extension error"
+}
+
 /** Content-script side: ask the background service worker to call the provider's API (it holds the key). */
 export function generateReply(
   params: Omit<GenerateMessage, "type">
 ): Promise<GenerateResponse> {
   return new Promise((resolve) => {
-    const message: GenerateMessage = { type: "generate", ...params }
-    chrome.runtime.sendMessage(message, (response: GenerateResponse | undefined) => {
-      if (chrome.runtime.lastError) {
-        resolve({ ok: false, error: chrome.runtime.lastError.message ?? "Extension error" })
-        return
-      }
-      resolve(response ?? { ok: false, error: "No response from background" })
-    })
+    try {
+      const message: GenerateMessage = { type: "generate", ...params }
+      chrome.runtime.sendMessage(message, (response: GenerateResponse | undefined) => {
+        if (chrome.runtime.lastError) {
+          resolve({ ok: false, error: describeMessagingError(chrome.runtime.lastError.message) })
+          return
+        }
+        resolve(response ?? { ok: false, error: "No response from background" })
+      })
+    } catch (err) {
+      resolve({
+        ok: false,
+        error: describeMessagingError(err instanceof Error ? err.message : String(err)),
+      })
+    }
   })
 }

@@ -308,6 +308,20 @@ export function Sidebar({
         })
         setIsThinking(false)
       })
+      .catch((err: unknown) => {
+        // Belt-and-suspenders: generateReply() is designed to never reject,
+        // but if something upstream ever does throw, don't leave the "…"
+        // indicator spinning forever with nothing else on screen.
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: nextId(),
+            role: "error",
+            content: err instanceof Error ? err.message : "Something went wrong.",
+          },
+        ])
+        setIsThinking(false)
+      })
     },
     [provider, activeSelectionText]
   )
