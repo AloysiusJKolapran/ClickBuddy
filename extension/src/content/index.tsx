@@ -33,7 +33,7 @@ function mount() {
     <StrictMode>
       <PortalContainerProvider container={shadowRoot}>
         <TooltipProvider>
-          <App shadowRoot={shadowRoot} />
+          <App shadowRoot={shadowRoot} themeRoot={host} />
         </TooltipProvider>
       </PortalContainerProvider>
     </StrictMode>

@@ -5,6 +5,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   SendHorizontal,
+  Settings,
   Trash2,
   X,
 } from "lucide-react"
@@ -13,10 +14,13 @@ import { Textarea } from "@/components/ui/textarea"
 import { Separator } from "@/components/ui/separator"
 import { Markdown } from "@/content/components/markdown"
 import { ModelSelector } from "@/content/components/model-selector"
+import { SettingsView } from "@/chat/settings-view"
 import { BRAND_ICON_URL } from "@/lib/brand"
 import { generateReply } from "@/lib/messaging"
 import { fileToImageAttachment } from "@/lib/image"
 import { getProviderSettings, onProviderSettingsChanged } from "@/lib/settings"
+import { getPreferences, onPreferencesChanged } from "@/lib/preferences"
+import { useTheme } from "@/lib/theme"
 import { deleteChat, getAllChats, getChat, saveChat, type PageChat } from "@/lib/page-chats"
 import { buildSystemPrompt } from "@/lib/prompts"
 import {
@@ -36,6 +40,12 @@ function nextId() {
 
 function newChatId() {
   return `standalone:${Date.now()}:${Math.random().toString(36).slice(2)}`
+}
+
+function getGreeting(name: string) {
+  const hour = new Date().getHours()
+  const time = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening"
+  return name ? `${time}, ${name}` : time
 }
 
 function toApiHistory(messages: ChatMessage[]): ApiChatMessage[] {
@@ -61,8 +71,17 @@ export function App() {
   const [modelLabelMap, setModelLabelMap] = useState<Partial<Record<ProviderId, string>>>({})
   const [currentModel, setCurrentModel] = useState<string | undefined>()
   const [isLoaded, setIsLoaded] = useState(false)
+  const [showSettings, setShowSettings] = useState(false)
+  const [displayName, setDisplayName] = useState("")
   const fileInputRef = useRef<HTMLInputElement>(null)
   const viewportRef = useRef<HTMLDivElement>(null)
+
+  useTheme(document.documentElement)
+
+  useEffect(() => {
+    getPreferences().then((p) => setDisplayName(p.displayName))
+    return onPreferencesChanged((p) => setDisplayName(p.displayName))
+  }, [])
 
   useEffect(() => {
     function apply(settings: Awaited<ReturnType<typeof getProviderSettings>>) {
@@ -128,6 +147,7 @@ export function App() {
     setCurrentModel(undefined)
     setDraft("")
     setAttachedImage(null)
+    setShowSettings(false)
   }
 
   function startNewChat() {
@@ -137,6 +157,7 @@ export function App() {
     setAttachedImage(null)
     setImageError(null)
     setCurrentModel(undefined)
+    setShowSettings(false)
   }
 
   async function handleDelete(id: string, e: React.MouseEvent) {
@@ -262,9 +283,40 @@ export function App() {
             <p className="px-2 py-4 text-center text-xs text-muted-foreground">No chats yet.</p>
           )}
         </div>
+        <Separator />
+        <div className="p-2">
+          <Button
+            size="sm"
+            variant={showSettings ? "secondary" : "ghost"}
+            className="w-full justify-start"
+            onClick={() => setShowSettings((s) => !s)}
+          >
+            <Settings className="size-4" />
+            Settings
+          </Button>
+        </div>
       </div>
 
-      {/* Center: the active conversation */}
+      {/* Center: the active conversation, or Settings */}
+      {showSettings ? (
+        <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">
+          <div className="flex items-center gap-2 border-b p-2.5">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={isSidebarCollapsed ? "Show chat history" : "Hide chat history"}
+              onClick={() => setIsSidebarCollapsed((c) => !c)}
+            >
+              {isSidebarCollapsed ? (
+                <PanelLeftOpen className="size-4" />
+              ) : (
+                <PanelLeftClose className="size-4" />
+              )}
+            </Button>
+          </div>
+          <SettingsView />
+        </div>
+      ) : (
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex items-center justify-between gap-2 border-b p-2.5">
           <Button
@@ -296,9 +348,11 @@ export function App() {
         <div ref={viewportRef} className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto flex max-w-2xl flex-col gap-3 p-4">
             {messages.length === 0 && (
-              <p className="self-center pt-16 text-sm text-muted-foreground">
-                Ask ClickBuddy anything.
-              </p>
+              <div className="flex flex-col items-center gap-2 self-center pt-20 text-center">
+                <img src={BRAND_ICON_URL} alt="" className="size-9 opacity-80" />
+                <p className="text-2xl font-medium text-foreground">{getGreeting(displayName)}</p>
+                <p className="text-sm text-muted-foreground">How can I help you today?</p>
+              </div>
             )}
             {messages.map((message) =>
               message.role === "system" ? (
@@ -417,6 +471,7 @@ export function App() {
           </>
         )}
       </div>
+      )}
     </div>
   )
 }

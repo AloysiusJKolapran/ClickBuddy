@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { useTextSelection } from "@/hooks/use-text-selection"
+import { useTheme } from "@/lib/theme"
 import { FloatingTrigger } from "@/content/components/floating-trigger"
 import { Sidebar } from "@/content/components/sidebar"
 import type { OpenAskMessage } from "@/lib/messaging"
@@ -12,9 +13,17 @@ interface Session {
   autoReadPage?: boolean
 }
 
-export function App({ shadowRoot }: { shadowRoot: ShadowRoot }) {
+export function App({
+  shadowRoot,
+  themeRoot,
+}: {
+  shadowRoot: ShadowRoot
+  /** The light-DOM host element the shadow root is attached to — its class list is what `:host(.dark)` in index.css matches against. */
+  themeRoot: HTMLElement
+}) {
   const selection = useTextSelection(shadowRoot)
   const [session, setSession] = useState<Session | null>(null)
+  useTheme(themeRoot)
 
   // Read via a ref (not the `selection` closure variable) so this listener
   // — registered once — still sees whatever is selected *at the moment the

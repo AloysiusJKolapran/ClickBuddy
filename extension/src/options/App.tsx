@@ -1,8 +1,10 @@
 import { ProviderCard } from "@/options/provider-card"
 import { BRAND_ICON_URL } from "@/lib/brand"
+import { useTheme } from "@/lib/theme"
 import { PROVIDERS } from "@/lib/types"
 
 export function App() {
+  useTheme(document.documentElement)
   return (
     <div className="mx-auto flex max-w-lg flex-col gap-6 p-8">
       <div className="flex items-center gap-2 text-lg font-medium">

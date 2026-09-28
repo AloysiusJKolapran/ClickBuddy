@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { sendOpenAsk, openOptionsPage } from "@/lib/messaging"
 import { getRecentPageChats, reopenChat, relativeTime, type PageChat } from "@/lib/chat-history"
 import { BRAND_ICON_URL } from "@/lib/brand"
+import { useTheme } from "@/lib/theme"
 import { PROVIDERS } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
@@ -42,6 +43,7 @@ function ChatHistoryItem({ chat }: { chat: PageChat }) {
 
 function Popup() {
   const [chats, setChats] = useState<PageChat[]>([])
+  useTheme(document.documentElement)
 
   useEffect(() => {
     getRecentPageChats().then((all) => setChats(all.slice(0, MAX_SHOWN)))

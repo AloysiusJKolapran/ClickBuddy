@@ -44,12 +44,13 @@ function clampFrame(frame: Frame, min: Size): Frame {
   return { x, y, width, height }
 }
 
-/** The bottom-right corner, a comfortable margin up from the very edge. */
-export function defaultBottomRightFrame(size: Size): Frame {
-  return clampFrame(
-    { x: window.innerWidth - size.width - 24, y: window.innerHeight - size.height - 24, ...size },
-    NORMAL_MIN_SIZE
-  )
+export type Corner = "bottom-right" | "bottom-left" | "top-right" | "top-left"
+
+/** Where the widget first appears on a fresh page — a comfortable margin in from whichever corner, per the user's layout preference. */
+export function defaultCornerFrame(size: Size, corner: Corner = "bottom-right"): Frame {
+  const x = corner.endsWith("right") ? window.innerWidth - size.width - 24 : 24
+  const y = corner.startsWith("bottom") ? window.innerHeight - size.height - 24 : 24
+  return clampFrame({ x, y, ...size }, NORMAL_MIN_SIZE)
 }
 
 /**

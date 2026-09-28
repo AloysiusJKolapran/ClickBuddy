@@ -18,7 +18,7 @@ import { ModelSelector } from "@/content/components/model-selector"
 import { ConnectProviderPrompt } from "@/content/components/connect-provider-prompt"
 import { Markdown } from "@/content/components/markdown"
 import {
-  defaultBottomRightFrame,
+  defaultCornerFrame,
   useWindowFrame,
   NORMAL_MIN_SIZE,
   type Frame,
@@ -28,6 +28,7 @@ import { clearPageHighlight, locateOnPage } from "@/content/locate-on-page"
 import { extractPageContent, type PageContent } from "@/content/read-page"
 import { generateReply, getTabId, openHomePage, openOptionsPage } from "@/lib/messaging"
 import { fileToImageAttachment, imageFromClipboard } from "@/lib/image"
+import { getPreferences } from "@/lib/preferences"
 import { BRAND_ICON_URL } from "@/lib/brand"
 import {
   getProviderLastUsed,
@@ -137,7 +138,7 @@ export function Sidebar({
 
   const { getFrame, setFrame, reclamp, moveHandleProps, resizeHandleProps } = useWindowFrame(
     containerRef,
-    defaultBottomRightFrame(DEFAULT_SIZE)
+    defaultCornerFrame(DEFAULT_SIZE)
   )
 
   // Keep the sidebar on-screen if the browser window is resized.
@@ -145,6 +146,17 @@ export function Sidebar({
     window.addEventListener("resize", reclamp)
     return () => window.removeEventListener("resize", reclamp)
   }, [reclamp])
+
+  // The default corner is a layout *preference* (Home page → Settings), so
+  // it can't be known synchronously at the very first render — applied here
+  // instead, before there's been any chance for the user to have dragged
+  // the widget themselves.
+  useEffect(() => {
+    getPreferences().then((prefs) => {
+      setFrame(defaultCornerFrame(getFrame(), prefs.defaultCorner))
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   function toggleMinimize() {
     if (isMinimized) {
