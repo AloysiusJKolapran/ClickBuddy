@@ -156,7 +156,7 @@ export function useWindowFrame(elementRef: React.RefObject<HTMLElement | null>, 
     [schedule]
   )
 
-  const onUp = useCallback((e: React.PointerEvent<HTMLElement>) => {
+  const endDrag = useCallback((e: React.PointerEvent<HTMLElement>) => {
     drag.current = null
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId)
@@ -176,7 +176,12 @@ export function useWindowFrame(elementRef: React.RefObject<HTMLElement | null>, 
     return {
       onPointerDown: beginDrag(mode),
       onPointerMove: onMove,
-      onPointerUp: onUp,
+      onPointerUp: endDrag,
+      // If the browser cancels the pointer sequence for any reason (e.g. an
+      // OS-level gesture interrupting it) instead of a normal pointerup,
+      // this is the only other event guaranteed to fire — without it, drag
+      // state can get stuck and the handle stops responding until reload.
+      onPointerCancel: endDrag,
       style: { touchAction: "none" as const },
     }
   }

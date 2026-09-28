@@ -18,6 +18,10 @@ export interface OpenAskMessage {
   type: "open-ask"
 }
 
+export interface GetTabIdMessage {
+  type: "get-tab-id"
+}
+
 export type GenerateResponse =
   | { ok: true; text: string; modelUsed: string; fellBackFrom?: string }
   | { ok: false; error: string }
@@ -73,6 +77,30 @@ function describeMessagingError(raw: string | undefined): string {
     return "ClickBuddy was updated in the background — refresh this page (not just the extension) to reconnect, then try again."
   }
   return raw || "Extension error"
+}
+
+/**
+ * Content-script side: content scripts have no direct way to learn their
+ * own tab id — the background worker gets it for free from the message
+ * sender, so ask it. Used to scope per-page chat storage per tab (see
+ * page-chats.ts) so two tabs open on the same page don't overwrite each
+ * other's conversation.
+ */
+export function getTabId(): Promise<number | undefined> {
+  return new Promise((resolve) => {
+    try {
+      const message: GetTabIdMessage = { type: "get-tab-id" }
+      chrome.runtime.sendMessage(message, (response: { tabId?: number } | undefined) => {
+        if (chrome.runtime.lastError) {
+          resolve(undefined)
+          return
+        }
+        resolve(response?.tabId)
+      })
+    } catch {
+      resolve(undefined)
+    }
+  })
 }
 
 /** Content-script side: ask the background service worker to call the provider's API (it holds the key). */

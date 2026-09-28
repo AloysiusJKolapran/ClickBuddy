@@ -4,10 +4,11 @@ import { sendOpenAsk } from "@/lib/messaging"
 import type {
   GenerateMessage,
   GenerateResponse,
+  GetTabIdMessage,
   OpenOptionsMessage,
 } from "@/lib/messaging"
 
-type IncomingMessage = GenerateMessage | OpenOptionsMessage
+type IncomingMessage = GenerateMessage | OpenOptionsMessage | GetTabIdMessage
 
 // The keyboard shortcut set in the manifest (rebindable at
 // chrome://extensions/shortcuts) — same "open ClickBuddy" the popup button
@@ -27,12 +28,19 @@ const MAX_FALLBACK_ATTEMPTS = 10
 // Provider API calls happen here (not in the content script) so the raw key
 // only ever exists in extension storage + this worker's memory, never in a
 // page's execution context.
-chrome.runtime.onMessage.addListener((message: IncomingMessage, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((message: IncomingMessage, sender, sendResponse) => {
   if (message?.type === "open-options") {
     // A direct tab-create to our own page's URL needs no special permission
     // and can't fail on a manifest options_page/options_ui quirk the way
     // chrome.runtime.openOptionsPage() can.
     chrome.tabs.create({ url: chrome.runtime.getURL("options.html") })
+    return undefined
+  }
+
+  if (message?.type === "get-tab-id") {
+    // A content script can't ask chrome.tabs for its own id — but the
+    // message sender info here already has it for free.
+    sendResponse({ tabId: sender.tab?.id })
     return undefined
   }
 

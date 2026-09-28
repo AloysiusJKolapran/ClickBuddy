@@ -25,7 +25,7 @@ import {
   type ResizeDirection,
 } from "@/hooks/use-window-frame"
 import { clearPageHighlight, locateOnPage } from "@/content/locate-on-page"
-import { generateReply, openOptionsPage } from "@/lib/messaging"
+import { generateReply, getTabId, openOptionsPage } from "@/lib/messaging"
 import { fileToImageAttachment, imageFromClipboard } from "@/lib/image"
 import { BRAND_ICON_URL } from "@/lib/brand"
 import {
@@ -105,6 +105,10 @@ export function Sidebar({
   const preMinimizeFrameRef = useRef<Frame | null>(null)
   const pillDragStartRef = useRef<{ x: number; y: number } | null>(null)
   const pageUrlRef = useRef(window.location.href)
+  // Falls back to a shared "unknown" bucket if the tab id can't be
+  // determined (should be rare) — degrades to the old URL-only scoping
+  // rather than failing outright.
+  const tabIdRef = useRef<number | string>("unknown")
   const viewportRef = useRef<HTMLDivElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -229,9 +233,12 @@ export function Sidebar({
     let cancelled = false
     Promise.all([
       getProviderSettings(),
-      getPageChat(pageUrlRef.current),
+      getTabId(),
       getProviderLastUsed(),
-    ]).then(([settings, pageChat, lastUsed]) => {
+    ]).then(async ([settings, tabId, lastUsed]) => {
+      if (cancelled) return
+      if (tabId !== undefined) tabIdRef.current = tabId
+      const pageChat = await getPageChat(tabIdRef.current, pageUrlRef.current)
       if (cancelled) return
       const connected = Object.fromEntries(
         PROVIDERS.map((p) => [p.id, Boolean(settings[p.id]?.apiKey)])
@@ -255,7 +262,10 @@ export function Sidebar({
   // whenever either changes, so reopening the sidebar here continues it.
   useEffect(() => {
     if (!isRestored) return
-    savePageChat(pageUrlRef.current, document.title || pageUrlRef.current, { provider, messages })
+    savePageChat(tabIdRef.current, pageUrlRef.current, document.title || pageUrlRef.current, {
+      provider,
+      messages,
+    })
     markProviderUsed(provider)
   }, [isRestored, provider, messages])
 
@@ -386,6 +396,10 @@ export function Sidebar({
         toggleMinimize()
       }
     }
+    const handlePillPointerCancel = (e: React.PointerEvent<HTMLElement>) => {
+      pillDragStartRef.current = null
+      moveHandleProps.onPointerCancel(e)
+    }
 
     return (
       <div
@@ -397,6 +411,7 @@ export function Sidebar({
         onPointerDown={handlePillPointerDown}
         onPointerMove={moveHandleProps.onPointerMove}
         onPointerUp={handlePillPointerUp}
+        onPointerCancel={handlePillPointerCancel}
         onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && toggleMinimize()}
         className={cn(
           "fixed z-50 flex cursor-grab items-center justify-center rounded-full active:cursor-grabbing",
