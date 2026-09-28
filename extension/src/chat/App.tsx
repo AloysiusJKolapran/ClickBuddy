@@ -15,7 +15,7 @@ import { Separator } from "@/components/ui/separator"
 import { Markdown } from "@/content/components/markdown"
 import { ModelSelector } from "@/content/components/model-selector"
 import { SettingsView } from "@/chat/settings-view"
-import { BRAND_ICON_URL } from "@/lib/brand"
+import { BRAND_ICON_URL, MASCOT_FACE_URL } from "@/lib/brand"
 import { generateReply } from "@/lib/messaging"
 import { fileToImageAttachment } from "@/lib/image"
 import { getProviderSettings, onProviderSettingsChanged } from "@/lib/settings"
@@ -260,96 +260,19 @@ export function App() {
   const displayModel = currentModel ?? modelLabelMap[provider] ?? activeProvider.model
 
   return (
-    <div className="flex h-screen bg-background text-foreground">
-      {/* Left: chat history */}
-      <div
-        className={cn(
-          "flex shrink-0 flex-col overflow-hidden border-r transition-[width] duration-150",
-          isSidebarCollapsed ? "w-0 border-r-0" : "w-64"
-        )}
-      >
-        <div className="flex items-center gap-2 p-3">
-          <img src={BRAND_ICON_URL} alt="" className="size-5" />
-          <span className="font-medium">ClickBuddy</span>
-        </div>
-        <div className="px-2">
-          <Button size="sm" className="w-full" onClick={startNewChat}>
-            <MessageSquarePlus className="size-4" />
-            New chat
-          </Button>
-        </div>
-        <Separator className="my-2" />
-        <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
-          {chats.map((chat) => (
-            <button
-              key={chat.id}
-              type="button"
-              onClick={() => loadChat(chat.id)}
-              className={cn(
-                "group flex w-full items-start justify-between gap-1 rounded-md px-2 py-1.5 text-left hover:bg-accent",
-                chat.id === activeId && "bg-accent"
-              )}
-            >
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-xs font-medium">{chat.title}</span>
-                <span className="block truncate text-[11px] text-muted-foreground">
-                  {chat.messages.at(-1)?.content}
-                </span>
-              </span>
-              <span
-                role="button"
-                aria-label="Delete chat"
-                onClick={(e) => handleDelete(chat.id, e)}
-                className="mt-0.5 shrink-0 rounded p-0.5 opacity-0 hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100"
-              >
-                <Trash2 className="size-3.5" />
-              </span>
-            </button>
-          ))}
-          {chats.length === 0 && (
-            <p className="px-2 py-4 text-center text-xs text-muted-foreground">No chats yet.</p>
-          )}
-        </div>
-        <Separator />
-        <div className="p-2">
-          <Button
-            size="sm"
-            variant={showSettings ? "secondary" : "ghost"}
-            className="w-full justify-start"
-            onClick={() => setShowSettings((s) => !s)}
-          >
-            <Settings className="size-4" />
-            Settings
-          </Button>
-        </div>
-      </div>
-
-      {/* Center: the active conversation, or Settings */}
-      {showSettings ? (
-        <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">
-          <div className="flex items-center gap-2 border-b p-2.5">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label={isSidebarCollapsed ? "Show chat history" : "Hide chat history"}
-              onClick={() => setIsSidebarCollapsed((c) => !c)}
-            >
-              {isSidebarCollapsed ? (
-                <PanelLeftOpen className="size-4" />
-              ) : (
-                <PanelLeftClose className="size-4" />
-              )}
-            </Button>
-          </div>
-          <SettingsView />
-        </div>
-      ) : (
-      <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex items-center justify-between gap-2 border-b p-2.5">
+    <div className="flex h-screen flex-col bg-background text-foreground">
+      {/* One persistent navbar spanning the whole window — the sidebar
+          toggle and brand live here (not inside the collapsible panel, so
+          the panel collapsing never hides ClickBuddy's own branding), and
+          it's shared by both the chat view and Settings instead of each
+          duplicating their own header. */}
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b p-2.5">
+        <div className="flex min-w-0 items-center gap-1.5">
           <Button
             variant="ghost"
             size="icon-sm"
             aria-label={isSidebarCollapsed ? "Show chat history" : "Hide chat history"}
+            title={isSidebarCollapsed ? "Show chat history" : "Hide chat history"}
             onClick={() => setIsSidebarCollapsed((c) => !c)}
           >
             {isSidebarCollapsed ? (
@@ -358,20 +281,95 @@ export function App() {
               <PanelLeftClose className="size-4" />
             )}
           </Button>
-          <ModelSelector
-            value={provider}
-            onChange={setProvider}
-            connected={connectedMap}
-            modelLabels={modelLabelMap}
-          />
+          <div className="flex min-w-0 items-center gap-1.5 pl-0.5">
+            <img src={MASCOT_FACE_URL} alt="" className="size-5 shrink-0" />
+            <span className="truncate font-medium">ClickBuddy</span>
+          </div>
         </div>
-        <div className="flex items-center gap-1.5 px-3 py-1.5 text-xs text-muted-foreground">
-          <span className={cn("size-1.5 rounded-full", activeProvider.dotClassName)} />
-          Using {displayModel}
+        {showSettings ? (
+          <span className="text-sm text-muted-foreground">Settings</span>
+        ) : (
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="hidden truncate text-xs text-muted-foreground sm:inline">
+              Using {displayModel}
+            </span>
+            <ModelSelector
+              value={provider}
+              onChange={setProvider}
+              connected={connectedMap}
+              modelLabels={modelLabelMap}
+            />
+          </div>
+        )}
+      </div>
+
+      <div className="flex min-h-0 flex-1">
+        {/* Left: chat history */}
+        <div
+          className={cn(
+            "flex shrink-0 flex-col overflow-hidden border-r transition-[width] duration-150",
+            isSidebarCollapsed ? "w-0 border-r-0" : "w-64"
+          )}
+        >
+          <div className="p-2">
+            <Button size="sm" className="w-full" onClick={startNewChat}>
+              <MessageSquarePlus className="size-4" />
+              New chat
+            </Button>
+          </div>
+          <Separator className="my-2" />
+          <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+            {chats.map((chat) => (
+              <button
+                key={chat.id}
+                type="button"
+                onClick={() => loadChat(chat.id)}
+                className={cn(
+                  "group flex w-full items-start justify-between gap-1 rounded-md px-2 py-1.5 text-left hover:bg-accent",
+                  chat.id === activeId && "bg-accent"
+                )}
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-xs font-medium">{chat.title}</span>
+                  <span className="block truncate text-[11px] text-muted-foreground">
+                    {chat.messages.at(-1)?.content}
+                  </span>
+                </span>
+                <span
+                  role="button"
+                  aria-label="Delete chat"
+                  onClick={(e) => handleDelete(chat.id, e)}
+                  className="mt-0.5 shrink-0 rounded p-0.5 opacity-0 hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100"
+                >
+                  <Trash2 className="size-3.5" />
+                </span>
+              </button>
+            ))}
+            {chats.length === 0 && (
+              <p className="px-2 py-4 text-center text-xs text-muted-foreground">No chats yet.</p>
+            )}
+          </div>
+          <Separator />
+          <div className="p-2">
+            <Button
+              size="sm"
+              variant={showSettings ? "secondary" : "ghost"}
+              className="w-full justify-start"
+              onClick={() => setShowSettings((s) => !s)}
+            >
+              <Settings className="size-4" />
+              Settings
+            </Button>
+          </div>
         </div>
 
-        <Separator />
-
+        {/* Right: the active conversation, or Settings */}
+        {showSettings ? (
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            <SettingsView />
+          </div>
+        ) : (
+        <div className="flex min-w-0 flex-1 flex-col">
         <div ref={viewportRef} className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto flex max-w-2xl flex-col gap-3 p-4">
             {messages.length === 0 && (
@@ -499,8 +497,9 @@ export function App() {
             </div>
           </>
         )}
+        </div>
+        )}
       </div>
-      )}
     </div>
   )
 }

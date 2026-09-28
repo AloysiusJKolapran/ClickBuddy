@@ -1,9 +1,10 @@
-import { Sparkles, AlignLeft, Lightbulb, StickyNote, MessageCircleQuestion } from "lucide-react"
+import { AlignLeft, Lightbulb, StickyNote, MessageCircleQuestion } from "lucide-react"
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover"
+import { MASCOT_FACE_URL } from "@/lib/brand"
 import { QUICK_ACTIONS, type QuickActionId } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
@@ -22,8 +23,8 @@ export function FloatingTrigger({
   onSelectAction: (action: QuickActionId) => void
 }) {
   // Anchor just above the top-right of the selection, clamped to the viewport.
-  const left = Math.min(Math.max(rect.right - 16, 8), window.innerWidth - 40)
-  const top = Math.max(rect.top - 44, 8)
+  const left = Math.min(Math.max(rect.right - 18, 8), window.innerWidth - 44)
+  const top = Math.max(rect.top - 46, 8)
 
   return (
     <div
@@ -34,15 +35,15 @@ export function FloatingTrigger({
       <Popover>
         <PopoverTrigger
           className={cn(
-            "flex size-8 items-center justify-center rounded-full",
-            "bg-primary text-primary-foreground shadow-lg ring-1 ring-foreground/10",
+            "flex size-9 items-center justify-center rounded-full p-1",
+            "bg-background shadow-lg ring-1 ring-foreground/10",
             "transition-transform duration-150 ease-out",
             "hover:scale-110 active:scale-95",
             "animate-in fade-in-0 zoom-in-75"
           )}
           aria-label="Open ClickBuddy actions"
         >
-          <Sparkles className="size-4" />
+          <img src={MASCOT_FACE_URL} alt="" className="size-full" draggable={false} />
         </PopoverTrigger>
         <PopoverContent
           className="w-56 p-1.5"
