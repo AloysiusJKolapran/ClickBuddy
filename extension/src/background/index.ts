@@ -26,6 +26,16 @@ chrome.commands.onCommand.addListener((command) => {
 // means a hard-to-explain error the user has to work around manually.
 const MAX_FALLBACK_ATTEMPTS = 10
 
+// A model that's overloaded/spinning up often doesn't error at all — it just
+// sits there — so waiting on a *response* to decide to fall back isn't
+// enough. Every attempt gets a time budget instead: run out, and it's
+// abandoned for the next model in the chain exactly like an overloaded-model
+// error would be, without waiting to find out whether it would eventually
+// have answered. Only the last model in the chain (nothing left to fall back
+// to) gets a longer, "don't give up on the only option" budget instead.
+const FAST_MODEL_TIMEOUT_MS = 10_000
+const FINAL_MODEL_TIMEOUT_MS = 45_000
+
 // Provider API calls happen here (not in the content script) so the raw key
 // only ever exists in extension storage + this worker's memory, never in a
 // page's execution context.
@@ -69,8 +79,16 @@ chrome.runtime.onMessage.addListener((message: IncomingMessage, sender, sendResp
       let lastError: unknown
       let attempts = 0
 
-      for (const model of chain) {
+      for (let i = 0; i < chain.length; i++) {
+        const model = chain[i]
+        const isLastModel = i === chain.length - 1
         attempts += 1
+
+        const timeoutController = new AbortController()
+        const timeoutId = setTimeout(
+          () => timeoutController.abort(),
+          isLastModel ? FINAL_MODEL_TIMEOUT_MS : FAST_MODEL_TIMEOUT_MS
+        )
         try {
           const text = await generateWithProvider({
             provider: message.provider,
@@ -80,6 +98,7 @@ chrome.runtime.onMessage.addListener((message: IncomingMessage, sender, sendResp
             history: message.history,
             userPrompt: message.userPrompt,
             image: message.image,
+            signal: timeoutController.signal,
           })
           const fellBackFrom = model !== startModel ? startModel : undefined
           if (fellBackFrom) {
@@ -92,11 +111,20 @@ chrome.runtime.onMessage.addListener((message: IncomingMessage, sender, sendResp
           sendResponse(response)
           return
         } catch (error) {
+          if (error instanceof DOMException && error.name === "AbortError") {
+            // Timed out, not a real error from the provider — always worth
+            // moving straight to the next model rather than waiting longer
+            // on one that's overloaded or still spinning up.
+            lastError = new Error(`${model} took too long to respond`)
+            continue
+          }
           lastError = error
           // Only keep trying other models for busy/overloaded or
           // this-model-can't-do-that errors — a bad key or malformed
           // request would fail identically on every model.
           if (!isRetryableOnAnotherModel(error)) break
+        } finally {
+          clearTimeout(timeoutId)
         }
       }
 

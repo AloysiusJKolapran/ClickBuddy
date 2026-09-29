@@ -10,6 +10,9 @@ export interface GenerateParams {
   userPrompt: string
   /** Attached to this request only — history never carries images (token cost). */
   image?: { mimeType: string; base64: string }
+  /** Lets the caller abandon this specific request (e.g. a per-model timeout
+   * while falling back through a chain) without waiting for it to settle. */
+  signal?: AbortSignal
 }
 
 export interface ModelOption {
@@ -72,6 +75,7 @@ async function generateOpenAI(params: GenerateParams): Promise<string> {
 
   const res = await fetch("https://api.openai.com/v1/chat/completions", {
     method: "POST",
+    signal: params.signal,
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${params.apiKey}`,
@@ -122,6 +126,7 @@ async function generateAnthropic(params: GenerateParams): Promise<string> {
 
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
+    signal: params.signal,
     headers: {
       "Content-Type": "application/json",
       "x-api-key": params.apiKey,
@@ -184,6 +189,7 @@ async function generateGoogle(params: GenerateParams): Promise<string> {
     `https://generativelanguage.googleapis.com/v1beta/models/${params.model}:generateContent?key=${params.apiKey}`,
     {
       method: "POST",
+      signal: params.signal,
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         // No maxOutputTokens cap here on purpose: Gemini's "thinking" models
