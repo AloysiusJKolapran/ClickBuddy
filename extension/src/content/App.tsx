@@ -1,10 +1,18 @@
-import { useEffect, useRef, useState } from "react"
+import { lazy, Suspense, useEffect, useRef, useState } from "react"
 import { useTextSelection } from "@/hooks/use-text-selection"
 import { useTheme } from "@/lib/theme"
 import { FloatingTrigger } from "@/content/components/floating-trigger"
-import { Sidebar } from "@/content/components/sidebar"
 import type { OpenAskMessage } from "@/lib/messaging"
 import { ASK_ACTION, type PromptDef } from "@/lib/quick-actions"
+
+// Lazy — this content script is injected into *every* page, but Sidebar's
+// dependency graph (Markdown/marked/dompurify, Readability) only matters
+// once the user actually opens ClickBuddy. Deferring the fetch/parse of
+// that weight until the first real session keeps every page's baseline
+// load unaffected by a feature it hasn't touched yet.
+const Sidebar = lazy(() =>
+  import("@/content/components/sidebar").then((m) => ({ default: m.Sidebar }))
+)
 
 interface Session {
   text: string
@@ -64,13 +72,15 @@ export function App({
         />
       )}
       {session && (
-        <Sidebar
-          selectionText={session.text}
-          selectionRange={session.range}
-          initialAction={session.action}
-          autoReadPage={session.autoReadPage}
-          onClose={() => setSession(null)}
-        />
+        <Suspense fallback={null}>
+          <Sidebar
+            selectionText={session.text}
+            selectionRange={session.range}
+            initialAction={session.action}
+            autoReadPage={session.autoReadPage}
+            onClose={() => setSession(null)}
+          />
+        </Suspense>
       )}
     </>
   )

@@ -1,10 +1,86 @@
 # ClickBuddy
 
-Cursor Buddy (ClickBuddy) — an inline, floating AI reading and writing assistant. Highlight text anywhere to summarize, explain, take notes, or start a multi-turn AI chat using your existing ChatGPT, Claude, or Gemini accounts.
+ClickBuddy is a Chrome extension that turns any webpage into an AI workspace. Highlight text to summarize it, explain it, fix it, or draft a reply to it — using your own ChatGPT, Claude, or Gemini API key. No account, no subscription, no data leaving your browser except straight to the AI provider you pick.
 
-## Platforms
+## Features
 
-- **Chrome Extension** — works on web pages (Chrome, Edge, Brave), reuses your existing logged-in AI provider sessions.
-- **Desktop App** (Windows & macOS) — system-wide via native accessibility hooks, BYOK (bring your own API key).
+**Select text, get help instantly**
+- Highlight any text on a page and a small mascot icon appears near your cursor. Click it for a menu of quick actions.
+- Built-in actions: **Summarize**, **Explain**, **Improve writing**, **Fix grammar & spelling**, **Write an email**, **Suggest reply** (drafts a reply to an email/ticket thread using the whole thread for context), **Add to Notes**, and **Ask a question** (a free-form composer).
+- Rewrite-style replies (Improve writing, Fix grammar, Write an email, Suggest reply) get an **Insert** button right in the chat — click it to replace your original selection on the page with the AI's text. Works great for polishing a draft directly inside Gmail, Outlook, or any other editable field.
 
-See [`docs/`](./docs) for the full product specification and architecture notes.
+**A floating chat, wherever you need it**
+- Opens as a draggable, resizable window right on the page — never a separate tab unless you want one.
+- Minimizes to a small pill you can drag out of the way without losing the conversation.
+- Each tab keeps its own conversation, and reopening ClickBuddy on a page you've already chatted on picks up right where you left off.
+- Attach a screenshot or image (paste it or use the file picker), or pull in the entire page's readable content (via the same Reader View–style extraction Firefox uses) to ask about the whole article, not just a snippet.
+
+**ClickBuddy Home**
+- Click the ClickBuddy icon in the floating widget to open a full-tab view — a proper chat interface with a collapsible sidebar of your past conversations, similar to Claude's or Gemini's own apps.
+- Greets you with a rotating, time-aware message instead of a blank screen.
+
+**Bring your own key (BYOK)**
+- Connect ChatGPT, Claude, and/or Gemini with your own API key — ClickBuddy calls each provider's official API directly from your browser.
+- Keys are stored only in your browser's local extension storage and are never sent anywhere except the provider you're using.
+- Automatically fetches your account's real available models and falls back to another model in your chain if one is overloaded or temporarily unavailable.
+
+**Make it yours**
+- Light, dark, or system theme — applied consistently across the popup, options page, Home page, and the floating widget.
+- Pick which corner of the screen the floating widget first appears in.
+- Configure the quick-actions menu: reorder the four slots, swap in a hidden built-in prompt, or write and add your own custom prompt with its own instruction.
+- A keyboard shortcut (`Ctrl+Shift+K` / `Cmd+Shift+K`) opens ClickBuddy instantly, using whatever's selected.
+
+## Installing it
+
+ClickBuddy isn't on the Chrome Web Store yet — you run it from source, which takes about five minutes.
+
+### 1. Get the code and build it
+
+You'll need [Node.js](https://nodejs.org/) 18 or later installed.
+
+```bash
+git clone https://github.com/aloysiusj-oss/ClickBuddy.git
+cd ClickBuddy/extension
+npm install
+npm run build
+```
+
+This produces a `dist/` folder — that's the actual unpacked extension.
+
+### 2. Load it into Chrome (or Edge, or Brave)
+
+1. Go to `chrome://extensions` (or your browser's equivalent).
+2. Turn on **Developer mode** (top-right toggle).
+3. Click **Load unpacked** and select the `extension/dist` folder you just built.
+4. ClickBuddy's icon should now appear in your toolbar — pin it for easy access.
+
+### 3. Connect an AI provider
+
+1. Click the ClickBuddy toolbar icon, then **Connect ChatGPT / Claude / Gemini**.
+2. Paste in an API key from whichever provider(s) you use:
+   - OpenAI: <https://platform.openai.com/api-keys>
+   - Anthropic (Claude): <https://console.anthropic.com/settings/keys>
+   - Google (Gemini): <https://aistudio.google.com/app/apikey>
+3. That's it — highlight some text on any page and try it out.
+
+### Updating
+
+Pull the latest code, run `npm run build` again, then click the refresh icon on ClickBuddy's card at `chrome://extensions`.
+
+### Developing
+
+```bash
+npm run dev     # Vite + CRXJS dev server with hot reload
+npm run build   # production build into dist/
+npm run lint    # oxlint
+```
+
+## Privacy & permissions
+
+ClickBuddy only requests what it needs to work:
+
+- **storage** — to save your API keys, preferences, and conversation history locally.
+- **activeTab** / **tabs** — so the popup's recent-chats list can find and switch to a tab you already chatted on.
+- Network access is restricted to exactly three hosts: the OpenAI, Anthropic, and Google Gemini APIs — nothing else. Requests go straight from your browser to whichever provider you're using, with your own key.
+
+The extension has no backend of its own and no analytics.
