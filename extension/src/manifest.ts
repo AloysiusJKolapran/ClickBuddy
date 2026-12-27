@@ -7,11 +7,12 @@ export default defineManifest({
   version: "0.2.0",
   description:
     "Highlight text anywhere to summarize, explain, or chat with ChatGPT, Claude, or Gemini.",
+  // The store asks for 16px of empty space around the 128px icon.
   icons: {
     16: "public/icons/icon-16.png",
     32: "public/icons/icon-32.png",
     48: "public/icons/icon-48.png",
-    128: "public/icons/icon-128.png",
+    128: "public/icons/icon-store-128.png",
   },
   action: {
     default_title: "ClickBuddy",
