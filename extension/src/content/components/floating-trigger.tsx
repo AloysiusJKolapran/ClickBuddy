@@ -71,11 +71,7 @@ export function FloatingTrigger({
     : Math.max(rect.top - GAP, 8)
 
   return (
-    <div
-      className="fixed z-50"
-      style={{ left, top }}
-      data-clickbuddy-ignore
-    >
+    <div className="fixed z-50" style={{ left, top }}>
       <Popover>
         <PopoverTrigger
           className={cn(
@@ -83,7 +79,7 @@ export function FloatingTrigger({
             "bg-background shadow-lg ring-1 ring-foreground/10",
             "transition-transform duration-150 ease-out",
             "hover:scale-110 active:scale-95",
-            "animate-in fade-in-0 zoom-in-75"
+            "animate-in fade-in-0 zoom-in-75 motion-reduce:animate-none"
           )}
           aria-label="Open ClickBuddy actions"
         >
@@ -93,6 +89,7 @@ export function FloatingTrigger({
           className="w-56 p-1.5"
           side="bottom"
           align="start"
+          collisionPadding={8}
           sideOffset={8}
         >
           {actions.map((action) => {

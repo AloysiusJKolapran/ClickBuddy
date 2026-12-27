@@ -1,150 +1,174 @@
-import { getModelChain, getProviderConfig, promoteEffectiveModel } from "@/lib/settings"
-import { generateWithProvider, isRetryableOnAnotherModel } from "@/lib/provider-api"
-import { sendOpenAsk } from "@/lib/messaging"
-import type {
-  GenerateMessage,
-  GenerateResponse,
-  GetTabIdMessage,
-  OpenHomeMessage,
-  OpenOptionsMessage,
-} from "@/lib/messaging"
+import { handleGeneratePort } from "@/background/generate"
+import { openCompanion } from "@/lib/companion"
+import { GENERATE_PORT, type BackgroundMessage, type ContentMessage, type OpenAskReply } from "@/lib/messaging"
+import { migrateLegacyChats } from "@/lib/page-chats"
 
-type IncomingMessage = GenerateMessage | OpenOptionsMessage | GetTabIdMessage | OpenHomeMessage
+const MENU_ID = "clickbuddy-ask"
 
-// The keyboard shortcut set in the manifest (rebindable at
-// chrome://extensions/shortcuts) — same "open ClickBuddy" the popup button
-// triggers, just from the keyboard. Commands fire with the same "was a
-// direct user action" standing as a toolbar-icon click, so activeTab covers
-// messaging the tab that was focused when the shortcut was pressed.
-chrome.commands.onCommand.addListener((command) => {
-  if (command === "open-chat") sendOpenAsk()
+void migrateLegacyChats()
+
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create({
+      id: MENU_ID,
+      title: "Ask ClickBuddy about this",
+      contexts: ["selection"],
+    })
+  })
 })
 
-// Generous on purpose: each attempt is cheap, and giving up early on a long
-// model list (some of which may still turn out not to support system
-// prompts/multi-turn, despite the exclude-filters in provider-api.ts) just
-// means a hard-to-explain error the user has to work around manually.
-const MAX_FALLBACK_ATTEMPTS = 10
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name === GENERATE_PORT) handleGeneratePort(port)
+})
 
-// A model that's overloaded/spinning up often doesn't error at all — it just
-// sits there — so waiting on a *response* to decide to fall back isn't
-// enough. Every attempt gets a time budget instead: run out, and it's
-// abandoned for the next model in the chain exactly like an overloaded-model
-// error would be, without waiting to find out whether it would eventually
-// have answered. Only the last model in the chain (nothing left to fall back
-// to) gets a longer, "don't give up on the only option" budget instead.
-const FAST_MODEL_TIMEOUT_MS = 10_000
-const FINAL_MODEL_TIMEOUT_MS = 45_000
+chrome.commands.onCommand.addListener((command, tab) => {
+  if (command === "open-chat") void openOnTab(tab)
+  // Registered as a global shortcut, so this fires from any app on the computer.
+  if (command === "open-anywhere") void openCompanion()
+})
 
-// Provider API calls happen here (not in the content script) so the raw key
-// only ever exists in extension storage + this worker's memory, never in a
-// page's execution context.
-chrome.runtime.onMessage.addListener((message: IncomingMessage, sender, sendResponse) => {
-  if (message?.type === "open-options") {
-    // A direct tab-create to our own page's URL needs no special permission
-    // and can't fail on a manifest options_page/options_ui quirk the way
-    // chrome.runtime.openOptionsPage() can.
-    chrome.tabs.create({ url: chrome.runtime.getURL("options.html") })
-    return undefined
-  }
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  if (info.menuItemId === MENU_ID) void openOnTab(tab, { text: info.selectionText })
+})
 
-  if (message?.type === "open-home") {
-    const query = message.chatId ? `?open=${encodeURIComponent(message.chatId)}` : ""
-    chrome.tabs.create({ url: chrome.runtime.getURL(`chat.html${query}`) })
-    return undefined
-  }
-
-  if (message?.type === "get-tab-id") {
-    // A content script can't ask chrome.tabs for its own id — but the
-    // message sender info here already has it for free.
-    sendResponse({ tabId: sender.tab?.id })
-    return undefined
-  }
-
-  if (message?.type !== "generate") return undefined
-
-  getProviderConfig(message.provider)
-    .then(async (config) => {
-      if (!config?.apiKey) {
-        const response: GenerateResponse = {
-          ok: false,
-          error: "No API key saved for this provider yet.",
+/**
+ * Opens ClickBuddy on a tab, whatever state the tab is in:
+ * 1. normally the content script is there and answers;
+ * 2. a tab open since before ClickBuddy was installed/reloaded has none (or a
+ *    dead one), so inject it now — activeTab covers this, since every caller
+ *    is a direct user action on that tab;
+ * 3. where Chrome forbids injection altogether, use the companion window.
+ */
+async function openOnTab(
+  tab: chrome.tabs.Tab | undefined,
+  opts: {
+    text?: string
+    readPage?: boolean
+    /** How long to give a page that's still loading. */
+    waitMs?: number
+  } = {}
+) {
+  const { text, readPage } = opts
+  const message: ContentMessage = { type: "open-ask", text, readPage }
+  if (tab?.id !== undefined) {
+    const reply =
+      (await tellTopFrame<OpenAskReply>(tab.id, message, opts.waitMs)) ??
+      (await injectAndTell<OpenAskReply>(tab.id, message))
+    if (reply) {
+      if (!opts.readPage) {
+        const share: ContentMessage = {
+          type: "share-selection",
+          after: reply.selectedAt,
+          text: opts.text,
         }
-        sendResponse(response)
-        return
+        chrome.tabs.sendMessage(tab.id, share).catch(() => {})
       }
+      return
+    }
+  }
+  await openCompanion({
+    text: opts.text,
+    notice: opts.readPage
+      ? "Chrome doesn't let extensions read this page. Copy the part you need and paste it here."
+      : undefined,
+  })
+}
 
-      const chain = (await getModelChain(message.provider)).slice(0, MAX_FALLBACK_ATTEMPTS)
-      const startModel = chain[0]
-      let lastError: unknown
-      let attempts = 0
+async function reopenPageChat(url: string) {
+  const open = (await chrome.tabs.query({})).find((t) => t.url === url)
+  if (open?.id !== undefined) {
+    await chrome.tabs.update(open.id, { active: true })
+    await chrome.windows.update(open.windowId, { focused: true })
+    await openOnTab(open)
+    return
+  }
+  const created = await chrome.tabs.create({ url })
+  // Keep asking until the page has loaded far enough to answer. (There's no
+  // injecting our script here: opening a tab doesn't grant access to it.)
+  void openOnTab(created, { waitMs: 20_000 })
+}
 
-      for (let i = 0; i < chain.length; i++) {
-        const model = chain[i]
-        const isLastModel = i === chain.length - 1
-        attempts += 1
+/** Resolves undefined if nothing answered within `waitMs`. */
+async function tellTopFrame<T>(
+  tabId: number,
+  message: ContentMessage,
+  waitMs = 0
+): Promise<T | undefined> {
+  const deadline = Date.now() + waitMs
+  while (true) {
+    try {
+      const reply = (await chrome.tabs.sendMessage(tabId, message, { frameId: 0 })) as T | undefined
+      if (reply) return reply
+    } catch {
+      // Nobody listening (yet).
+    }
+    if (Date.now() >= deadline) return undefined
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+}
 
-        const timeoutController = new AbortController()
-        const timeoutId = setTimeout(
-          () => timeoutController.abort(),
-          isLastModel ? FINAL_MODEL_TIMEOUT_MS : FAST_MODEL_TIMEOUT_MS
-        )
-        try {
-          const text = await generateWithProvider({
-            provider: message.provider,
-            apiKey: config.apiKey,
-            model,
-            systemPrompt: message.systemPrompt,
-            history: message.history,
-            userPrompt: message.userPrompt,
-            image: message.image,
-            signal: timeoutController.signal,
-          })
-          const fellBackFrom = model !== startModel ? startModel : undefined
-          if (fellBackFrom) {
-            // So the NEXT message (a follow-up included) goes straight to
-            // the model that actually works instead of re-failing on the
-            // broken one every single turn.
-            void promoteEffectiveModel(message.provider, model)
-          }
-          const response: GenerateResponse = { ok: true, text, modelUsed: model, fellBackFrom }
-          sendResponse(response)
-          return
-        } catch (error) {
-          if (error instanceof DOMException && error.name === "AbortError") {
-            // Timed out, not a real error from the provider — always worth
-            // moving straight to the next model rather than waiting longer
-            // on one that's overloaded or still spinning up.
-            lastError = new Error(`${model} took too long to respond`)
-            continue
-          }
-          lastError = error
-          // Only keep trying other models for busy/overloaded or
-          // this-model-can't-do-that errors — a bad key or malformed
-          // request would fail identically on every model.
-          if (!isRetryableOnAnotherModel(error)) break
-        } finally {
-          clearTimeout(timeoutId)
-        }
+async function injectAndTell<T>(tabId: number, message: ContentMessage): Promise<T | undefined> {
+  const files = chrome.runtime.getManifest().content_scripts?.[0]?.js
+  if (!files) return undefined
+  try {
+    await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, files })
+  } catch {
+    return undefined
+  }
+  // The injected file is a loader that imports the real script, so give it a moment.
+  return tellTopFrame<T>(tabId, message, 1000)
+}
+
+chrome.runtime.onMessage.addListener((message: BackgroundMessage, sender, sendResponse) => {
+  const tabId = sender.tab?.id
+  switch (message?.type) {
+    case "open-options":
+      // Not openOptionsPage(): creating the tab directly can't fail on a
+      // manifest options_page/options_ui quirk.
+      void chrome.tabs.create({ url: chrome.runtime.getURL("options.html") })
+      return
+    case "open-home": {
+      const query = message.chatId ? `?open=${encodeURIComponent(message.chatId)}` : ""
+      void chrome.tabs.create({ url: chrome.runtime.getURL(`chat.html${query}`) })
+      return
+    }
+    case "get-tab-id":
+      sendResponse({ tabId })
+      return
+    case "open-active-tab":
+      chrome.tabs
+        .query({ active: true, lastFocusedWindow: true })
+        .then(([tab]) => openOnTab(tab, { readPage: message.readPage }))
+        .finally(() => sendResponse(true))
+      return true
+    case "reopen-page-chat":
+      reopenPageChat(message.url).finally(() => sendResponse(true))
+      return true
+    case "open-companion":
+      openCompanion().finally(() => sendResponse(true))
+      return true
+    case "frame-session": {
+      if (tabId === undefined || sender.frameId === undefined) return
+      const { selectionId, text, actionId, editable } = message
+      const forward: ContentMessage = {
+        type: "open-frame-session",
+        frameId: sender.frameId,
+        selectionId,
+        text,
+        actionId,
+        editable,
       }
-
-      const lastMessage = lastError instanceof Error ? lastError.message : "Request failed"
-      const response: GenerateResponse = {
-        ok: false,
-        error:
-          attempts > 1
-            ? `Tried ${attempts} models for this provider and all failed — try re-saving your API key in Settings to refresh the model list. Last error: ${lastMessage}`
-            : lastMessage,
-      }
-      sendResponse(response)
-    })
-    .catch((error: unknown) => {
-      const response: GenerateResponse = {
-        ok: false,
-        error: error instanceof Error ? error.message : "Request failed",
-      }
-      sendResponse(response)
-    })
-
-  return true // keep the message channel open for the async sendResponse above
+      void tellTopFrame(tabId, forward)
+      return
+    }
+    case "frame-insert": {
+      if (tabId === undefined) return
+      const { selectionId, text } = message
+      const insert: ContentMessage = { type: "insert", selectionId, text }
+      chrome.tabs
+        .sendMessage(tabId, insert, { frameId: message.frameId })
+        .then(sendResponse, () => sendResponse(false))
+      return true
+    }
+  }
 })

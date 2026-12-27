@@ -2,14 +2,24 @@
 
 ClickBuddy is a Chrome extension that turns any webpage into an AI workspace. Highlight text to summarize it, explain it, fix it, or draft a reply to it — using your own ChatGPT, Claude, or Gemini API key. No account, no subscription, no data leaving your browser except straight to the AI provider you pick.
 
+There's also a [Windows desktop app](desktop/README.md) that works on text copied from any program.
+
 ## Features
 
 **Select text, get help instantly**
-- Highlight any text on a page and a small mascot icon appears near your cursor. Click it for a menu of quick actions.
+- Highlight any text on a page and a small mascot icon appears near your cursor. Click it for a menu of quick actions. This works in ordinary text, text boxes, rich editors, iframes, and pop-up dialogs — but never in password fields.
 - Built-in actions: **Summarize**, **Explain**, **Improve writing**, **Fix grammar & spelling**, **Write an email**, **Suggest reply** (drafts a reply to an email/ticket thread using the whole thread for context), **Add to Notes**, and **Ask a question** (a free-form composer).
-- Rewrite-style replies (Improve writing, Fix grammar, Write an email, Suggest reply) get an **Insert** button right in the chat — click it to replace your original selection on the page with the AI's text. Works great for polishing a draft directly inside Gmail, Outlook, or any other editable field.
+- Rewrite-style replies (Improve writing, Fix grammar, Write an email, Suggest reply) get an **Insert** button right in the chat — click it to replace your original selection with the AI's text, when that text is editable (Ctrl+Z undoes it). Every reply also has a **Copy** button. Works great for polishing a draft directly inside Gmail, Outlook, or any other editable field.
+
+**Open it from any app**
+- `Ctrl+Shift+9` / `Cmd+Shift+9` opens ClickBuddy in its own small window from anywhere on your computer, as long as Chrome is running. Copy text in Word, Slack, or any other app, press the shortcut, and click **Use copied text**.
+- ClickBuddy can't see what's selected inside other desktop apps — Chrome extensions aren't allowed to — which is why the text has to be copied first.
+- The same window opens on pages where Chrome doesn't run extensions (`chrome://` pages, the Web Store).
+- Right-clicking a selection and choosing **Ask ClickBuddy about this** works too.
 
 **A floating chat, wherever you need it**
+- Replies appear as they're written, and you can stop one partway.
+- Select something else while a chat is open to continue with it in the same conversation.
 - Opens as a draggable, resizable window right on the page — never a separate tab unless you want one.
 - Minimizes to a small pill you can drag out of the way without losing the conversation.
 - Each tab keeps its own conversation, and reopening ClickBuddy on a page you've already chatted on picks up right where you left off.
@@ -28,7 +38,7 @@ ClickBuddy is a Chrome extension that turns any webpage into an AI workspace. Hi
 - Light, dark, or system theme — applied consistently across the popup, options page, Home page, and the floating widget.
 - Pick which corner of the screen the floating widget first appears in.
 - Configure the quick-actions menu: reorder the four slots, swap in a hidden built-in prompt, or write and add your own custom prompt with its own instruction.
-- A keyboard shortcut (`Ctrl+Shift+K` / `Cmd+Shift+K`) opens ClickBuddy instantly, using whatever's selected.
+- `Ctrl+Shift+K` / `Cmd+Shift+K` opens ClickBuddy on the current page, using whatever's selected. Both shortcuts can be changed at `chrome://extensions/shortcuts`.
 
 ## Installing it
 
@@ -65,7 +75,7 @@ This produces a `dist/` folder — that's the actual unpacked extension.
 
 ### Updating
 
-Pull the latest code, run `npm run build` again, then click the refresh icon on ClickBuddy's card at `chrome://extensions`.
+Pull the latest code, run `npm run build` again, then click the refresh icon on ClickBuddy's card at `chrome://extensions`. If the `Ctrl+Shift+9` shortcut doesn't respond after updating, check that it's set at `chrome://extensions/shortcuts`.
 
 ### Developing
 
@@ -81,6 +91,8 @@ ClickBuddy only requests what it needs to work:
 
 - **storage** — to save your API keys, preferences, and conversation history locally.
 - **activeTab** / **tabs** — so the popup's recent-chats list can find and switch to a tab you already chatted on.
+- **scripting** — to open ClickBuddy in a tab that was already open before you installed or updated it, only when you ask for it there.
+- **contextMenus** — for the right-click menu entry.
 - Network access is restricted to exactly three hosts: the OpenAI, Anthropic, and Google Gemini APIs — nothing else. Requests go straight from your browser to whichever provider you're using, with your own key.
 
 The extension has no backend of its own and no analytics.

@@ -10,8 +10,8 @@ export function ConnectProviderPrompt({ provider }: { provider: ProviderInfo }) 
       <div className="space-y-1">
         <p className="text-sm font-medium">Connect {provider.label}</p>
         <p className="text-xs text-muted-foreground">
-          Add a {provider.label} API key in Settings to get real answers from{" "}
-          {provider.model}.
+          Add a {provider.label} API key in Settings to start chatting. It stays in this
+          browser.
         </p>
       </div>
       <Button size="sm" onClick={openOptionsPage}>

@@ -1,0 +1,13 @@
+@import "../../extension/src/index.css";
+@source "../../extension/src";
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+/* Web images in a reply are never loaded, so don't show a broken icon. */
+img[src^="http"] {
+  display: none;
+}

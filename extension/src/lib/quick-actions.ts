@@ -158,3 +158,7 @@ export function getVisiblePrompts(config: QuickActionsConfig): PromptDef[] {
 }
 
 export { MAX_VISIBLE }
+
+export function findPrompt(config: QuickActionsConfig, id: string): PromptDef | undefined {
+  return id === ASK_ACTION.id ? ASK_ACTION : getLibrary(config).find((p) => p.id === id)
+}

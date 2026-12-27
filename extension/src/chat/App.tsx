@@ -1,42 +1,47 @@
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import {
-  ImagePlus,
+  ClipboardPaste,
   MessageSquarePlus,
   PanelLeftClose,
   PanelLeftOpen,
-  SendHorizontal,
+  Quote,
   Settings,
+  SquareArrowOutUpRight,
   Trash2,
   X,
 } from "lucide-react"
-import { Button } from "@/components/ui/button"
-import { Textarea } from "@/components/ui/textarea"
-import { Separator } from "@/components/ui/separator"
-import { Markdown } from "@/content/components/markdown"
-import { ModelSelector } from "@/content/components/model-selector"
 import { SettingsView } from "@/chat/settings-view"
+import { Composer } from "@/components/chat/composer"
+import { MessageList } from "@/components/chat/message-list"
+import { Button } from "@/components/ui/button"
+import { Separator } from "@/components/ui/separator"
+import { ConnectProviderPrompt } from "@/content/components/connect-provider-prompt"
+import { ModelSelector } from "@/content/components/model-selector"
+import { useChat } from "@/hooks/use-chat"
+import { connectedProviders, useProviders } from "@/hooks/use-providers"
 import { BRAND_ICON_URL, MASCOT_FACE_URL } from "@/lib/brand"
-import { generateReply } from "@/lib/messaging"
-import { fileToImageAttachment } from "@/lib/image"
-import { getProviderSettings, onProviderSettingsChanged } from "@/lib/settings"
-import { getPreferences, onPreferencesChanged } from "@/lib/preferences"
-import { useTheme } from "@/lib/theme"
+import { onCompanionHandoff } from "@/lib/companion"
+import { openHomePage } from "@/lib/messaging"
 import { deleteChat, getAllChats, getChat, saveChat, type PageChat } from "@/lib/page-chats"
+import { getPreferences, onPreferencesChanged } from "@/lib/preferences"
 import { buildSystemPrompt } from "@/lib/prompts"
 import {
-  PROVIDERS,
-  type ApiChatMessage,
-  type ChatMessage,
-  type ImageAttachment,
-  type ProviderId,
-} from "@/lib/types"
+  ASK_ACTION,
+  DEFAULT_QUICK_ACTIONS_CONFIG,
+  getQuickActionsConfig,
+  getVisiblePrompts,
+  type PromptDef,
+} from "@/lib/quick-actions"
+import { getProviderLastUsed, getProviderSettings, pickDefaultProvider } from "@/lib/settings"
+import { useTheme } from "@/lib/theme"
+import { PROVIDERS, type ChatMessage, type ImageAttachment, type ProviderId } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
-let messageId = 0
-function nextId() {
-  messageId += 1
-  return `home-${messageId}`
-}
+const params = new URLSearchParams(window.location.search)
+// The companion window: the same chat without the history panel, opened by
+// the system-wide shortcut (see lib/companion.ts).
+const IS_COMPACT = params.has("compact")
+const MAX_QUOTE = 240
 
 function newChatId() {
   return `standalone:${Date.now()}:${Math.random().toString(36).slice(2)}`
@@ -58,455 +63,359 @@ const GREETINGS: Array<(name: string) => string> = [
   (name) => (name ? `Ready when you are, ${name}` : "Ready when you are"),
 ]
 
-function toApiHistory(messages: ChatMessage[]): ApiChatMessage[] {
-  return messages
-    .filter(
-      (m): m is ChatMessage & { role: "user" | "assistant" } =>
-        m.role === "user" || m.role === "assistant"
-    )
-    .map((m) => ({ role: m.role, content: m.content }))
-}
-
 export function App() {
   const [chats, setChats] = useState<Array<PageChat & { id: string }>>([])
   const [activeId, setActiveId] = useState<string>(newChatId)
-  const [provider, setProvider] = useState<ProviderId>("anthropic")
-  const [messages, setMessages] = useState<ChatMessage[]>([])
-  const [draft, setDraft] = useState("")
-  const [attachedImage, setAttachedImage] = useState<ImageAttachment | null>(null)
-  const [imageError, setImageError] = useState<string | null>(null)
-  const [isThinking, setIsThinking] = useState(false)
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false)
-  const [connectedMap, setConnectedMap] = useState<Partial<Record<ProviderId, boolean>>>({})
-  const [modelLabelMap, setModelLabelMap] = useState<Partial<Record<ProviderId, string>>>({})
-  const [currentModel, setCurrentModel] = useState<string | undefined>()
-  const [isLoaded, setIsLoaded] = useState(false)
+  const [provider, setProvider] = useState<ProviderId>(PROVIDERS[0].id)
+  const providers = useProviders()
+  const { messages, live, currentModel, send, stop, retry, load } = useChat(provider)
+
+  /** Text brought in from elsewhere for this chat to be about. */
+  const [context, setContext] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [quickActions, setQuickActions] = useState<PromptDef[]>(() =>
+    getVisiblePrompts(DEFAULT_QUICK_ACTIONS_CONFIG)
+  )
+  const [isPanelCollapsed, setIsPanelCollapsed] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
   const [displayName, setDisplayName] = useState("")
-  const [greetingIndex, setGreetingIndex] = useState(0)
-  const lastGreetingIndexRef = useRef<number | undefined>(undefined)
-  const fileInputRef = useRef<HTMLInputElement>(null)
-  const viewportRef = useRef<HTMLDivElement>(null)
+  const [greetingIndex, setGreetingIndex] = useState(() =>
+    Math.floor(Math.random() * GREETINGS.length)
+  )
+  const inputRef = useRef<HTMLTextAreaElement>(null)
+  /** The open chat as stored: tells real changes from merely viewing it, and
+   * keeps a page chat's title and link intact when it's continued here. */
+  const storedRef = useRef<{ messages: ChatMessage[]; title?: string; url?: string } | null>(null)
 
   useTheme(document.documentElement)
 
-  function rollGreeting() {
-    let index = Math.floor(Math.random() * GREETINGS.length)
-    if (index === lastGreetingIndexRef.current) {
-      index = (index + 1) % GREETINGS.length
-    }
-    lastGreetingIndexRef.current = index
-    setGreetingIndex(index)
-  }
-
-  // Picking the greeting here (mount = opening/"logging in to" the Home
-  // page) rather than baking it into initial state lets every fresh visit
-  // roll a new one instead of reusing whatever the previous render had.
-  useEffect(() => {
-    rollGreeting()
-    getPreferences().then((p) => setDisplayName(p.displayName))
-    return onPreferencesChanged((p) => setDisplayName(p.displayName))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  const refreshChats = useCallback(() => {
+    if (!IS_COMPACT) void getAllChats().then(setChats)
   }, [])
 
-  useEffect(() => {
-    function apply(settings: Awaited<ReturnType<typeof getProviderSettings>>) {
-      setConnectedMap(
-        Object.fromEntries(PROVIDERS.map((p) => [p.id, Boolean(settings[p.id]?.apiKey)]))
-      )
-      setModelLabelMap(
-        Object.fromEntries(
-          PROVIDERS.map((p) => [p.id, settings[p.id]?.model]).filter(([, m]) => m)
-        )
-      )
-    }
-    getProviderSettings().then(apply)
-    return onProviderSettingsChanged(apply)
-  }, [])
+  const openChat = useCallback(
+    async (id: string) => {
+      const chat = await getChat(id)
+      if (!chat) return
+      storedRef.current = chat
+      setActiveId(id)
+      setProvider(chat.provider)
+      load(chat.messages)
+      setContext(null)
+      setShowSettings(false)
+    },
+    [load]
+  )
 
-  useEffect(() => {
-    getAllChats().then(setChats)
-  }, [])
-
-  // Whichever chat the sidebar's brand-icon click pointed at (?open=<id>),
-  // via the URL rather than the extension messaging system since this page
-  // opens as a completely independent tab.
-  useEffect(() => {
-    const openId = new URLSearchParams(window.location.search).get("open")
-    if (!openId) {
-      setIsLoaded(true)
-      return
-    }
-    getChat(openId).then((chat) => {
-      if (chat) {
-        setActiveId(openId)
-        setProvider(chat.provider)
-        setMessages(chat.messages)
-      }
-      setIsLoaded(true)
-    })
-  }, [])
-
-  useEffect(() => {
-    viewportRef.current?.scrollTo({ top: viewportRef.current.scrollHeight, behavior: "smooth" })
-  }, [messages, isThinking])
-
-  // Persisted the same way the floating sidebar does it: a plain effect
-  // reacting to state changes, not a side effect stuffed inside a setState
-  // updater (which risks double-firing under React's dev-mode double-invoke).
-  // Refreshing the list *after* the save resolves (not as a separate effect
-  // racing it) keeps the left panel's preview from ever showing stale data.
-  useEffect(() => {
-    if (!isLoaded || messages.length === 0) return
-    const title = messages.find((m) => m.role === "user")?.content.slice(0, 60) || "New chat"
-    saveChat(activeId, title, { provider, messages }).then(() => {
-      getAllChats().then(setChats)
-    })
-  }, [isLoaded, activeId, provider, messages])
-
-  async function loadChat(id: string) {
-    const chat = await getChat(id)
-    if (!chat) return
-    setActiveId(id)
-    setProvider(chat.provider)
-    setMessages(chat.messages)
-    setCurrentModel(undefined)
-    setDraft("")
-    setAttachedImage(null)
-    setShowSettings(false)
-  }
-
-  function startNewChat() {
+  const startNewChat = useCallback(() => {
+    storedRef.current = null
     setActiveId(newChatId())
-    setMessages([])
-    setDraft("")
-    setAttachedImage(null)
-    setImageError(null)
-    setCurrentModel(undefined)
+    load([])
+    setContext(null)
+    setNotice(null)
     setShowSettings(false)
-    rollGreeting()
-  }
+    // Any index but the current one, so the greeting visibly changes.
+    setGreetingIndex(
+      (i) => (i + 1 + Math.floor(Math.random() * (GREETINGS.length - 1))) % GREETINGS.length
+    )
+  }, [load])
 
-  async function handleDelete(id: string, e: React.MouseEvent) {
-    e.stopPropagation()
+  useEffect(() => {
+    refreshChats()
+    void getPreferences().then((p) => setDisplayName(p.displayName))
+    void getQuickActionsConfig().then((config) => setQuickActions(getVisiblePrompts(config)))
+
+    const openId = params.get("open")
+    void Promise.all([getProviderSettings(), getProviderLastUsed()]).then(
+      ([settings, lastUsed]) => {
+        const preferred = pickDefaultProvider(connectedProviders(settings), lastUsed)
+        if (preferred) setProvider(preferred)
+        if (openId) void openChat(openId)
+      }
+    )
+    return onPreferencesChanged((p) => setDisplayName(p.displayName))
+  }, [openChat, refreshChats])
+
+  useEffect(() => {
+    if (!IS_COMPACT) return
+    return onCompanionHandoff(({ text, notice: message }) => {
+      // New text means a new topic; without any, just pick up where we were.
+      if (text) {
+        startNewChat()
+        setContext(text)
+      }
+      setNotice(message ?? null)
+      inputRef.current?.focus()
+    })
+  }, [startNewChat])
+
+  useEffect(() => {
+    const stored = storedRef.current
+    if (messages.length === 0 || messages === stored?.messages) return
+    const title =
+      stored?.title ||
+      messages.find((m) => m.role === "user")?.content.slice(0, 60) ||
+      "New chat"
+    saveChat(activeId, title, { provider, messages }, stored?.url)
+      .then(refreshChats)
+      .catch((err: unknown) => console.warn("ClickBuddy couldn't save this chat:", err))
+  }, [activeId, provider, messages, refreshChats])
+
+  async function handleDelete(id: string) {
     await deleteChat(id)
     if (id === activeId) startNewChat()
-    getAllChats().then(setChats)
+    refreshChats()
   }
 
-  const isConnected = Boolean(connectedMap[provider])
-
-  function runGenerate(userPrompt: string, history: ApiChatMessage[], image?: ImageAttachment) {
-    setIsThinking(true)
-    generateReply({
-      provider,
-      systemPrompt: buildSystemPrompt(),
-      history,
-      userPrompt,
-      image: image ? { mimeType: image.mimeType, base64: image.base64 } : undefined,
-    }).then((response) => {
-      if (!response.ok) {
-        setMessages((prev) => [...prev, { id: nextId(), role: "error", content: response.error }])
-        setIsThinking(false)
-        return
+  async function pasteContext() {
+    try {
+      const text = (await navigator.clipboard.readText()).trim()
+      if (text) {
+        setContext(text)
+        setNotice(null)
+      } else {
+        setNotice("There's no text on your clipboard. Copy something first.")
       }
-      setCurrentModel(response.modelUsed)
-      setMessages((prev) => {
-        const next = [...prev]
-        if (response.fellBackFrom) {
-          next.push({
-            id: nextId(),
-            role: "system",
-            content: `${response.fellBackFrom} was busy — switched to ${response.modelUsed}.`,
-          })
-        }
-        next.push({ id: nextId(), role: "assistant", content: response.text })
-        return next
-      })
-      setIsThinking(false)
+    } catch {
+      setNotice("Chrome blocked clipboard access. Press Ctrl+V in the message box instead.")
+    }
+    inputRef.current?.focus()
+  }
+
+  function runAction(action: PromptDef) {
+    if (!context || action.instruction === null) return
+    send({
+      message: { content: action.label, quote: context.slice(0, MAX_QUOTE) },
+      prompt: action.instruction,
+      systemPrompt: buildSystemPrompt(context),
     })
   }
 
-  function handleSend() {
-    const text = draft.trim()
-    if ((!text && !attachedImage) || isThinking || !isConnected) return
-    const history = toApiHistory(messages)
-    const image = attachedImage
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: nextId(),
-        role: "user",
-        content: text || "(sent an image)",
-        imageDataUrl: image?.dataUrl,
-      },
-    ])
-    setDraft("")
-    setAttachedImage(null)
-    runGenerate(text || "Describe or analyze this image.", history, image ?? undefined)
-  }
-
-  async function handleAttachFile(file: File | null | undefined) {
-    if (!file) return
-    setImageError(null)
-    try {
-      setAttachedImage(await fileToImageAttachment(file))
-    } catch (err) {
-      setImageError(err instanceof Error ? err.message : "Couldn't attach that image.")
-    }
+  function handleSend(text: string, image: ImageAttachment | null) {
+    setNotice(null)
+    send({
+      message: { content: text || "Describe this image.", imageDataUrl: image?.thumbnailUrl },
+      systemPrompt: buildSystemPrompt(context ?? undefined),
+      image: image ?? undefined,
+    })
   }
 
   const activeProvider = PROVIDERS.find((p) => p.id === provider)!
-  const displayModel = currentModel ?? modelLabelMap[provider] ?? activeProvider.model
+  const model = currentModel ?? providers.models[provider] ?? activeProvider.model
+  const isConnected = Boolean(providers.connected[provider])
+
+  const greeting = (
+    <div className="flex h-full flex-col items-center justify-center gap-2 p-4 text-center">
+      <img src={BRAND_ICON_URL} alt="" className="size-10" />
+      <p className={cn("font-medium text-balance", IS_COMPACT ? "text-lg" : "text-2xl")}>
+        {GREETINGS[greetingIndex](displayName)}
+      </p>
+      {context ? (
+        <div className="mt-2 flex flex-wrap justify-center gap-2">
+          {quickActions
+            .filter((action) => action.id !== ASK_ACTION.id)
+            .map((action) => (
+              <Button key={action.id} size="sm" variant="outline" onClick={() => runAction(action)}>
+                {action.label}
+              </Button>
+            ))}
+        </div>
+      ) : IS_COMPACT ? (
+        <>
+          <p className="max-w-72 text-sm text-muted-foreground">
+            Copy text from any app, then bring it in here.
+          </p>
+          <Button size="sm" variant="outline" className="mt-1" onClick={pasteContext}>
+            <ClipboardPaste />
+            Use copied text
+          </Button>
+        </>
+      ) : (
+        <p className="text-sm text-muted-foreground">How can I help you today?</p>
+      )}
+    </div>
+  )
 
   return (
     <div className="flex h-screen bg-background text-foreground">
-      {/* Left: chat history — brand + collapse toggle live in this panel's
-          own header (Gemini-style: they scroll away together), not in a
-          window-wide navbar. */}
-      <div
-        className={cn(
-          "flex shrink-0 flex-col overflow-hidden border-r transition-[width] duration-150",
-          isSidebarCollapsed ? "w-0 border-r-0" : "w-64"
-        )}
-      >
-        <div className="flex items-center justify-between gap-2 p-2.5">
-          <div className="flex min-w-0 items-center gap-1.5">
-            <img src={MASCOT_FACE_URL} alt="" className="size-5 shrink-0" />
-            <span className="truncate font-medium">ClickBuddy</span>
-          </div>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Hide chat history"
-            title="Hide chat history"
-            onClick={() => setIsSidebarCollapsed(true)}
-          >
-            <PanelLeftClose className="size-4" />
-          </Button>
-        </div>
-        <div className="px-2">
-          <Button size="sm" className="w-full" onClick={startNewChat}>
-            <MessageSquarePlus className="size-4" />
-            New chat
-          </Button>
-        </div>
-        <Separator className="my-2" />
-        <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
-          {chats.map((chat) => (
-            <button
-              key={chat.id}
-              type="button"
-              onClick={() => loadChat(chat.id)}
-              className={cn(
-                "group flex w-full items-start justify-between gap-1 rounded-md px-2 py-1.5 text-left hover:bg-accent",
-                chat.id === activeId && "bg-accent"
-              )}
-            >
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-xs font-medium">{chat.title}</span>
-                <span className="block truncate text-[11px] text-muted-foreground">
-                  {chat.messages.at(-1)?.content}
-                </span>
-              </span>
-              <span
-                role="button"
-                aria-label="Delete chat"
-                onClick={(e) => handleDelete(chat.id, e)}
-                className="mt-0.5 shrink-0 rounded p-0.5 opacity-0 hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100"
-              >
-                <Trash2 className="size-3.5" />
-              </span>
-            </button>
-          ))}
-          {chats.length === 0 && (
-            <p className="px-2 py-4 text-center text-xs text-muted-foreground">No chats yet.</p>
+      {!IS_COMPACT && (
+        <div
+          // inert keeps the hidden panel's buttons out of the tab order.
+          inert={isPanelCollapsed}
+          className={cn(
+            "flex shrink-0 flex-col overflow-hidden border-r transition-[width] duration-150 motion-reduce:transition-none",
+            isPanelCollapsed ? "w-0 border-r-0" : "w-64"
           )}
+        >
+          <div className="flex items-center justify-between gap-2 p-2.5">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <img src={MASCOT_FACE_URL} alt="" className="size-5 shrink-0" />
+              <span className="truncate font-medium">ClickBuddy</span>
+            </div>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Hide chat history"
+              title="Hide chat history"
+              onClick={() => setIsPanelCollapsed(true)}
+            >
+              <PanelLeftClose />
+            </Button>
+          </div>
+          <div className="px-2">
+            <Button size="sm" className="w-full" onClick={startNewChat}>
+              <MessageSquarePlus />
+              New chat
+            </Button>
+          </div>
+          <Separator className="my-2" />
+          <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+            {chats.map((chat) => (
+              <div
+                key={chat.id}
+                className={cn(
+                  "group flex items-start rounded-md hover:bg-accent",
+                  chat.id === activeId && "bg-accent"
+                )}
+              >
+                <button
+                  type="button"
+                  onClick={() => openChat(chat.id)}
+                  className="min-w-0 flex-1 rounded-md px-2 py-1.5 text-left"
+                >
+                  <span className="block truncate text-xs font-medium">{chat.title}</span>
+                  <span className="block truncate text-[11px] text-muted-foreground">
+                    {chat.messages.at(-1)?.content}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Delete chat: ${chat.title}`}
+                  title="Delete chat"
+                  onClick={() => handleDelete(chat.id)}
+                  className="m-1 shrink-0 rounded p-1 opacity-0 group-hover:opacity-100 hover:bg-destructive/10 hover:text-destructive focus-visible:opacity-100"
+                >
+                  <Trash2 className="size-3.5" />
+                </button>
+              </div>
+            ))}
+            {chats.length === 0 && (
+              <p className="px-2 py-4 text-center text-xs text-muted-foreground">No chats yet.</p>
+            )}
+          </div>
+          <Separator />
+          <div className="p-2">
+            <Button
+              size="sm"
+              variant={showSettings ? "secondary" : "ghost"}
+              className="w-full justify-start"
+              onClick={() => setShowSettings((s) => !s)}
+            >
+              <Settings />
+              Settings
+            </Button>
+          </div>
         </div>
-        <Separator />
-        <div className="p-2">
-          <Button
-            size="sm"
-            variant={showSettings ? "secondary" : "ghost"}
-            className="w-full justify-start"
-            onClick={() => setShowSettings((s) => !s)}
-          >
-            <Settings className="size-4" />
-            Settings
-          </Button>
-        </div>
-      </div>
+      )}
 
-      {/* Floating reopen button — the panel-header toggle above disappears
-          along with the rest of the panel once collapsed, so this is what
-          lets the user bring it back (mirrors Gemini's collapsed state:
-          just the bare icon floating at the corner, no bar/brand). */}
-      {isSidebarCollapsed && (
+      {isPanelCollapsed && (
         <Button
           variant="ghost"
           size="icon-sm"
           aria-label="Show chat history"
           title="Show chat history"
-          onClick={() => setIsSidebarCollapsed(false)}
-          className="fixed top-2 left-2 z-10 bg-background/80 shadow-sm backdrop-blur-sm"
+          onClick={() => setIsPanelCollapsed(false)}
+          className="fixed top-2 left-2 z-10"
         >
-          <PanelLeftOpen className="size-4" />
+          <PanelLeftOpen />
         </Button>
       )}
 
-      {/* Right: the active conversation, or Settings */}
       {showSettings ? (
-        <div className="flex min-w-0 flex-1 flex-col">
-          <div className="flex items-center justify-end border-b p-2.5">
-            <span className="text-sm text-muted-foreground">Settings</span>
-          </div>
-          <div className="min-h-0 flex-1 overflow-y-auto">
-            <SettingsView />
-          </div>
+        <div className="min-w-0 flex-1 overflow-y-auto">
+          <SettingsView />
         </div>
       ) : (
         <div className="flex min-w-0 flex-1 flex-col">
-          <div className="flex items-center justify-end gap-2 border-b p-2.5">
-            <span className="hidden truncate text-xs text-muted-foreground sm:inline">
-              Using {displayModel}
+          <div className="flex items-center gap-2 border-b p-2">
+            {IS_COMPACT && (
+              <>
+                <Button size="sm" variant="ghost" onClick={startNewChat}>
+                  <MessageSquarePlus />
+                  New chat
+                </Button>
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label="Open the full ClickBuddy Home"
+                  title="Open the full ClickBuddy Home"
+                  onClick={() => openHomePage(messages.length > 0 ? activeId : undefined)}
+                >
+                  <SquareArrowOutUpRight />
+                </Button>
+              </>
+            )}
+            <span className="ml-auto min-w-0 truncate text-xs text-muted-foreground" title={model}>
+              {model}
             </span>
             <ModelSelector
               value={provider}
               onChange={setProvider}
-              connected={connectedMap}
-              modelLabels={modelLabelMap}
+              connected={providers.connected}
+              modelLabels={providers.models}
             />
           </div>
-          <div ref={viewportRef} className="min-h-0 flex-1 overflow-y-auto">
-            {messages.length === 0 ? (
-              <div className="flex h-full flex-col items-center justify-center gap-2 p-4 text-center">
-                <img src={BRAND_ICON_URL} alt="" className="size-9 opacity-80" />
-                <p className="text-2xl font-medium text-foreground">
-                  {GREETINGS[greetingIndex](displayName)}
-                </p>
-                <p className="text-sm text-muted-foreground">How can I help you today?</p>
-              </div>
-            ) : (
-          <div className="mx-auto flex max-w-2xl flex-col gap-3 p-4">
-            {messages.map((message) =>
-              message.role === "system" ? (
-                <div
-                  key={message.id}
-                  className="self-center rounded-full bg-muted px-2.5 py-1 text-[11px] text-muted-foreground"
-                >
-                  {message.content}
-                </div>
-              ) : message.role === "error" ? (
-                <div
-                  key={message.id}
-                  className="max-w-[85%] self-start rounded-lg bg-destructive/10 px-3 py-2 text-sm whitespace-pre-wrap text-destructive"
-                >
-                  {message.content}
-                </div>
-              ) : (
-                <div
-                  key={message.id}
-                  className={cn(
-                    "max-w-[85%] rounded-lg px-3 py-2",
-                    message.role === "assistant"
-                      ? "self-start bg-muted text-foreground"
-                      : "self-end bg-primary text-primary-foreground"
-                  )}
-                >
-                  {message.imageDataUrl && (
-                    <img
-                      src={message.imageDataUrl}
-                      alt="Attached"
-                      className="mb-1.5 max-h-64 rounded-md object-contain"
-                    />
-                  )}
-                  <Markdown content={message.content} />
-                </div>
-              )
-            )}
-            {isThinking && (
-              <div className="flex w-fit items-center gap-1 self-start rounded-lg bg-muted px-3 py-2">
-                <span className="size-1.5 animate-bounce rounded-full bg-muted-foreground [animation-delay:-0.3s]" />
-                <span className="size-1.5 animate-bounce rounded-full bg-muted-foreground [animation-delay:-0.15s]" />
-                <span className="size-1.5 animate-bounce rounded-full bg-muted-foreground" />
-              </div>
-            )}
-          </div>
-            )}
-          </div>
 
-          <Separator />
-
-        {!isConnected ? (
-          <div className="p-6 text-center text-sm text-muted-foreground">
-            Add a {activeProvider.label} API key in Settings to chat.
-          </div>
-        ) : (
-          <>
-            {imageError && <p className="px-3 pt-2 text-xs text-destructive">{imageError}</p>}
-            {attachedImage && (
-              <div className="mx-auto flex w-full max-w-2xl items-center gap-2 px-3 pt-2">
-                <img
-                  src={attachedImage.dataUrl}
-                  alt="Attached"
-                  className="size-10 rounded-md object-cover ring-1 ring-foreground/10"
-                />
-                <span className="text-xs text-muted-foreground">Image attached</span>
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label="Remove attached image"
-                  onClick={() => setAttachedImage(null)}
-                >
-                  <X className="size-3.5" />
-                </Button>
-              </div>
-            )}
-            <div className="mx-auto flex w-full max-w-2xl items-end gap-2 p-3">
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={(e) => {
-                  void handleAttachFile(e.target.files?.[0])
-                  e.target.value = ""
-                }}
-              />
+          {notice && (
+            <p role="status" className="border-b bg-muted px-3 py-2 text-xs">
+              {notice}
+            </p>
+          )}
+          {context && (
+            <div className="mx-auto flex w-full max-w-2xl items-start gap-2 px-3 py-2 text-xs text-muted-foreground">
+              <Quote className="mt-0.5 size-3.5 shrink-0" />
+              <p className="line-clamp-3 flex-1 break-words">{context}</p>
               <Button
                 variant="ghost"
-                size="icon"
-                aria-label="Attach image"
-                onClick={() => fileInputRef.current?.click()}
+                size="icon-xs"
+                aria-label="Stop using this text"
+                title="Stop using this text"
+                onClick={() => setContext(null)}
               >
-                <ImagePlus className="size-4" />
-              </Button>
-              <Textarea
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
-                    e.preventDefault()
-                    handleSend()
-                  }
-                }}
-                placeholder="Ask ClickBuddy…"
-                className="max-h-32 min-h-9 resize-none text-sm"
-                rows={1}
-              />
-              <Button
-                size="icon"
-                aria-label="Send"
-                disabled={(!draft.trim() && !attachedImage) || isThinking}
-                onClick={handleSend}
-              >
-                <SendHorizontal className="size-4" />
+                <X />
               </Button>
             </div>
-          </>
-        )}
+          )}
+
+          {providers.isLoaded && !isConnected && messages.length === 0 ? (
+            <ConnectProviderPrompt provider={activeProvider} />
+          ) : (
+            <MessageList
+              messages={messages}
+              live={live}
+              provider={activeProvider}
+              onRetry={retry}
+              empty={greeting}
+              className="mx-auto max-w-2xl"
+            />
+          )}
+
+          {isConnected && (
+            <>
+              <Separator />
+              <Composer
+                key={activeId}
+                inputRef={inputRef}
+                className="mx-auto w-full max-w-2xl"
+                isBusy={live !== null}
+                placeholder="Ask ClickBuddy…"
+                onSend={handleSend}
+                onStop={stop}
+              />
+            </>
+          )}
         </div>
-        )}
+      )}
     </div>
   )
 }

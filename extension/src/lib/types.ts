@@ -27,8 +27,8 @@ export const PROVIDERS: ProviderInfo[] = [
   {
     id: "anthropic",
     label: "Claude",
-    model: "Claude 3.5 Sonnet",
-    defaultModel: "claude-3-5-sonnet-20241022",
+    model: "Claude Sonnet",
+    defaultModel: "claude-sonnet-5-6",
     dotClassName: "bg-orange-500",
     apiKeyUrl: "https://console.anthropic.com/settings/keys",
     webAppUrl: "https://claude.ai/new",
@@ -48,7 +48,9 @@ export interface ChatMessage {
   id: string
   role: "user" | "assistant" | "error" | "system"
   content: string
-  /** A data URL, so an attached image renders as a thumbnail in the bubble. */
+  /** The page passage this message was about, shown above it in the bubble. */
+  quote?: string
+  /** A small data URL thumbnail of an attached image (never the full-size original — this gets saved). */
   imageDataUrl?: string
   /** Set when this message included the full page's content, for a small "📄 <title>" label in the bubble. */
   pageContentTitle?: string
@@ -56,6 +58,8 @@ export interface ChatMessage {
    * — shows an Insert button that replaces the original page selection with
    * this text. */
   insertable?: boolean
+  /** The reply hit the provider's length limit. */
+  truncated?: boolean
 }
 
 /** An image attached to the *current* outgoing message only — past
@@ -64,7 +68,8 @@ export interface ChatMessage {
 export interface ImageAttachment {
   mimeType: string
   base64: string
-  dataUrl: string
+  /** Small preview for the UI and for saved history. */
+  thumbnailUrl: string
 }
 
 /** The subset of a message shape a provider API actually understands. */

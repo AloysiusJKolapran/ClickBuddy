@@ -1,7 +1,81 @@
 import type { ApiChatMessage, ProviderId } from "@/lib/types"
 
-export interface GenerateMessage {
-  type: "generate"
+// ---------------------------------------------------------------------------
+// One-shot messages
+// ---------------------------------------------------------------------------
+
+/** Page/popup → background. */
+export type BackgroundMessage =
+  | { type: "open-options" }
+  /** `chatId` deep-links to one conversation instead of a new chat. */
+  | { type: "open-home"; chatId?: string }
+  | { type: "get-tab-id" }
+  /** From the popup: open ClickBuddy on whichever tab is active. */
+  | { type: "open-active-tab"; readPage?: boolean }
+  | { type: "open-companion" }
+  /** Goes to the tab showing this page (opening one if needed) and opens its chat. */
+  | { type: "reopen-page-chat"; url: string }
+  /** From an iframe: its selection should be opened by the tab's top frame. */
+  | { type: "frame-session"; selectionId: string; text: string; actionId: string; editable: boolean }
+  /** From the top frame: insert text back into the iframe it came from. */
+  | { type: "frame-insert"; frameId: number; selectionId: string; text: string }
+
+/** Background → content script. */
+export type ContentMessage =
+  /** `text` is a fallback for selections the page can't see itself (e.g. the context menu in a PDF). */
+  | { type: "open-ask"; readPage?: boolean; text?: string }
+  /** Asks iframes to hand over their selection: the one reading `text` if
+   * given, otherwise one made after `after` (the top frame's own). */
+  | { type: "share-selection"; after: number; text?: string }
+  | {
+      type: "open-frame-session"
+      frameId: number
+      selectionId: string
+      text: string
+      actionId: string
+      editable: boolean
+    }
+  | { type: "insert"; selectionId: string; text: string }
+
+/** The top frame's reply to "open-ask". */
+export interface OpenAskReply {
+  /** When its own selection was made; 0 without one. */
+  selectedAt: number
+}
+
+/** Fire-and-forget, or await for a reply. Resolves undefined instead of
+ * throwing when this script was orphaned by an extension reload. */
+export async function sendToBackground<T = unknown>(
+  message: BackgroundMessage
+): Promise<T | undefined> {
+  try {
+    return (await chrome.runtime.sendMessage(message)) as T
+  } catch {
+    return undefined
+  }
+}
+
+export function openOptionsPage() {
+  void sendToBackground({ type: "open-options" })
+}
+
+export function openHomePage(chatId?: string) {
+  void sendToBackground({ type: "open-home", chatId })
+}
+
+/** Content scripts can't read their own tab id; the background sees it on the sender. */
+export async function getTabId(): Promise<number | undefined> {
+  const response = await sendToBackground<{ tabId?: number }>({ type: "get-tab-id" })
+  return response?.tabId
+}
+
+// ---------------------------------------------------------------------------
+// Streaming generation (a long-lived port, so text can arrive as it's written)
+// ---------------------------------------------------------------------------
+
+export const GENERATE_PORT = "clickbuddy:generate"
+
+export interface GenerateRequest {
   provider: ProviderId
   systemPrompt: string
   history: ApiChatMessage[]
@@ -10,136 +84,56 @@ export interface GenerateMessage {
   image?: { mimeType: string; base64: string }
 }
 
-export interface OpenOptionsMessage {
-  type: "open-options"
-}
+export type GenerateEvent =
+  | { type: "ping" }
+  | { type: "status"; text: string }
+  | { type: "delta"; text: string }
+  | { type: "done"; modelUsed: string; fellBackFrom?: string; truncated: boolean }
+  | { type: "error"; error: string }
 
-export interface OpenAskMessage {
-  type: "open-ask"
-  /** True for the popup/keyboard-shortcut "Read this page" entry point — the sidebar auto-extracts + summarizes the page instead of waiting on a typed question. */
-  readPage?: boolean
-}
-
-export interface GetTabIdMessage {
-  type: "get-tab-id"
-}
-
-export interface OpenHomeMessage {
-  type: "open-home"
-  /** Deep-links straight to this conversation instead of the Home page's default (most recent/new chat). */
-  chatId?: string
-}
-
-export type GenerateResponse =
-  | { ok: true; text: string; modelUsed: string; fellBackFrom?: string }
-  | { ok: false; error: string }
-
-/**
- * Content-script side: `chrome.runtime.openOptionsPage()` isn't part of the
- * API surface content scripts get — only extension pages (background, popup,
- * options) can call it — so route the request through the background worker.
- */
-export function openOptionsPage() {
-  try {
-    const message: OpenOptionsMessage = { type: "open-options" }
-    chrome.runtime.sendMessage(message)
-  } catch {
-    // Stale content script after an extension reload — nothing to recover
-    // to from here; a page refresh is what reconnects it.
-  }
-}
-
-/**
- * Tells a tab's content script to open the sidebar — based on whatever's
- * currently selected there, or a blank composer if nothing is. Used from
- * both the popup's "Ask ClickBuddy" button and the keyboard shortcut.
- * Silently does nothing on a tab with no content script (chrome:// pages,
- * the Web Store, etc.) since there's nothing there to open.
- */
-export function sendOpenAskToTab(tabId: number, readPage = false) {
-  const message: OpenAskMessage = { type: "open-ask", readPage }
-  chrome.tabs.sendMessage(tabId, message, () => {
-    void chrome.runtime.lastError // swallow "Receiving end does not exist"
-  })
-}
-
-/** Same as `sendOpenAskToTab`, targeting whichever tab is currently active/focused. */
-export function sendOpenAsk(readPage = false) {
-  chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-    const tabId = tabs[0]?.id
-    if (tabId !== undefined) sendOpenAskToTab(tabId, readPage)
-  })
-}
-
-/**
- * After the extension itself is reloaded (a new build), any tab that was
- * already open keeps running the *old* content script — its connection to
- * the extension is severed, and chrome.runtime.sendMessage throws
- * synchronously instead of ever reaching a response. That's unrecoverable
- * from inside this stale script (only a real page refresh gets a fresh one
- * talking to the current extension), so surface it plainly instead of
- * leaving the caller hanging forever.
- */
-function describeMessagingError(raw: string | undefined): string {
+function describeError(raw: string | undefined): string {
   if (raw && /context invalidated/i.test(raw)) {
-    return "ClickBuddy was updated in the background — refresh this page (not just the extension) to reconnect, then try again."
+    return "ClickBuddy was updated in the background — refresh this page to reconnect, then try again."
   }
-  return raw || "Extension error"
-}
-
-/** Content-script side: opens the ClickBuddy Home page (full chat history + a normal chat) in a new tab — content scripts can't call chrome.tabs directly, so this routes through the background worker. Pass the current conversation's storage id to deep-link straight to it. */
-export function openHomePage(chatId?: string) {
-  try {
-    const message: OpenHomeMessage = { type: "open-home", chatId }
-    chrome.runtime.sendMessage(message)
-  } catch {
-    // Stale content script after an extension reload — a page refresh reconnects it.
-  }
+  return raw || "The connection to ClickBuddy was interrupted. Please try again."
 }
 
 /**
- * Content-script side: content scripts have no direct way to learn their
- * own tab id — the background worker gets it for free from the message
- * sender, so ask it. Used to scope per-page chat storage per tab (see
- * page-chats.ts) so two tabs open on the same page don't overwrite each
- * other's conversation.
+ * Starts a reply. Provider calls run in the background worker so the API key
+ * never exists in a page's context. `onEvent` always ends with exactly one
+ * "done" or "error" unless the returned cancel function is called first.
  */
-export function getTabId(): Promise<number | undefined> {
-  return new Promise((resolve) => {
-    try {
-      const message: GetTabIdMessage = { type: "get-tab-id" }
-      chrome.runtime.sendMessage(message, (response: { tabId?: number } | undefined) => {
-        if (chrome.runtime.lastError) {
-          resolve(undefined)
-          return
-        }
-        resolve(response?.tabId)
-      })
-    } catch {
-      resolve(undefined)
+export function streamReply(
+  request: GenerateRequest,
+  onEvent: (event: GenerateEvent) => void
+): () => void {
+  let settled = false
+  try {
+    const port = chrome.runtime.connect({ name: GENERATE_PORT })
+    port.onMessage.addListener((event: GenerateEvent) => {
+      if (settled) return
+      if (event.type === "done" || event.type === "error") {
+        settled = true
+        port.disconnect()
+      }
+      onEvent(event)
+    })
+    port.onDisconnect.addListener(() => {
+      const reason = chrome.runtime.lastError?.message
+      if (settled) return
+      settled = true
+      onEvent({ type: "error", error: describeError(reason) })
+    })
+    port.postMessage(request)
+    return () => {
+      if (settled) return
+      settled = true
+      port.disconnect()
     }
-  })
-}
-
-/** Content-script side: ask the background service worker to call the provider's API (it holds the key). */
-export function generateReply(
-  params: Omit<GenerateMessage, "type">
-): Promise<GenerateResponse> {
-  return new Promise((resolve) => {
-    try {
-      const message: GenerateMessage = { type: "generate", ...params }
-      chrome.runtime.sendMessage(message, (response: GenerateResponse | undefined) => {
-        if (chrome.runtime.lastError) {
-          resolve({ ok: false, error: describeMessagingError(chrome.runtime.lastError.message) })
-          return
-        }
-        resolve(response ?? { ok: false, error: "No response from background" })
-      })
-    } catch (err) {
-      resolve({
-        ok: false,
-        error: describeMessagingError(err instanceof Error ? err.message : String(err)),
-      })
-    }
-  })
+  } catch (err) {
+    settled = true
+    const error = describeError(err instanceof Error ? err.message : String(err))
+    queueMicrotask(() => onEvent({ type: "error", error }))
+    return () => {}
+  }
 }

@@ -1,10 +1,11 @@
 import { StrictMode, useEffect, useState } from "react"
 import { createRoot } from "react-dom/client"
 import "./index.css"
-import { FileText, MessageCircleQuestion } from "lucide-react"
+import { AppWindow, FileText, KeyRound, MessageCircleQuestion } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { sendOpenAsk, openOptionsPage } from "@/lib/messaging"
-import { getRecentPageChats, reopenChat, relativeTime, type PageChat } from "@/lib/chat-history"
+import { relativeTime } from "@/lib/chat-history"
+import { sendToBackground, type BackgroundMessage } from "@/lib/messaging"
+import { getRecentPageChats, isArchived, type PageChat } from "@/lib/page-chats"
 import { BRAND_ICON_URL } from "@/lib/brand"
 import { useTheme } from "@/lib/theme"
 import { PROVIDERS } from "@/lib/types"
@@ -12,17 +13,30 @@ import { cn } from "@/lib/utils"
 
 const MAX_SHOWN = 6
 
-function ChatHistoryItem({ chat }: { chat: PageChat }) {
+type RecentChat = PageChat & { id: string }
+
+/** Closing the popup kills its scripts, so the background does the work and
+ * we only close once it has the message. */
+async function sendAndClose(message: BackgroundMessage) {
+  await sendToBackground(message)
+  window.close()
+}
+
+function ChatHistoryItem({ chat }: { chat: RecentChat }) {
   const provider = PROVIDERS.find((p) => p.id === chat.provider)
   const lastMessage = chat.messages.at(-1)
 
   return (
     <button
       type="button"
-      onClick={() => {
-        reopenChat(chat)
-        window.close()
-      }}
+      onClick={() =>
+        sendAndClose(
+          // A closed chat no longer opens on its page, only on the Home page.
+          isArchived(chat.id) || !chat.url
+            ? { type: "open-home", chatId: chat.id }
+            : { type: "reopen-page-chat", url: chat.url }
+        )
+      }
       className="flex w-full flex-col gap-0.5 rounded-md px-2 py-1.5 text-left hover:bg-accent"
     >
       <span className="flex items-center gap-1.5">
@@ -42,7 +56,7 @@ function ChatHistoryItem({ chat }: { chat: PageChat }) {
 }
 
 function Popup() {
-  const [chats, setChats] = useState<PageChat[]>([])
+  const [chats, setChats] = useState<RecentChat[]>([])
   useTheme(document.documentElement)
 
   useEffect(() => {
@@ -61,10 +75,7 @@ function Popup() {
       </p>
       <Button
         size="sm"
-        onClick={() => {
-          sendOpenAsk()
-          window.close()
-        }}
+        onClick={() => sendAndClose({ type: "open-active-tab" })}
       >
         <MessageCircleQuestion className="size-4" />
         Ask ClickBuddy
@@ -72,15 +83,21 @@ function Popup() {
       <Button
         size="sm"
         variant="outline"
-        onClick={() => {
-          sendOpenAsk(true)
-          window.close()
-        }}
+        onClick={() => sendAndClose({ type: "open-active-tab", readPage: true })}
       >
         <FileText className="size-4" />
         Read this page
       </Button>
-      <Button size="sm" variant="outline" onClick={openOptionsPage}>
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() => sendAndClose({ type: "open-companion" })}
+      >
+        <AppWindow className="size-4" />
+        Open in its own window
+      </Button>
+      <Button size="sm" variant="ghost" onClick={() => sendAndClose({ type: "open-options" })}>
+        <KeyRound className="size-4" />
         Connect ChatGPT / Claude / Gemini
       </Button>
 
@@ -90,7 +107,7 @@ function Popup() {
             Recent chats
           </span>
           {chats.map((chat) => (
-            <ChatHistoryItem key={chat.url} chat={chat} />
+            <ChatHistoryItem key={chat.id} chat={chat} />
           ))}
         </div>
       )}

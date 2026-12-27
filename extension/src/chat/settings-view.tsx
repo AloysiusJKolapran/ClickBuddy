@@ -40,11 +40,24 @@ const CORNERS: { value: Corner; label: string }[] = [
   { value: "bottom-right", label: "Bottom right" },
 ]
 
+const SHORTCUTS = [
+  {
+    command: "open-chat",
+    label: "Open on this page",
+    description: "Uses the selected text if there is any.",
+  },
+  {
+    command: "open-anywhere",
+    label: "Open from any app",
+    description: "Opens ClickBuddy in its own window, as long as Chrome is running.",
+  },
+]
+
 export function SettingsView() {
   const { theme, setTheme } = useTheme(document.documentElement)
   const [displayName, setDisplayName] = useState("")
   const [defaultCorner, setDefaultCorner] = useState<Corner>("bottom-right")
-  const [shortcut, setShortcut] = useState<string | null>(null)
+  const [shortcuts, setShortcuts] = useState<Record<string, string>>({})
   const [saved, setSaved] = useState(false)
   const [quickActions, setQuickActions] = useState<QuickActionsConfig>(
     DEFAULT_QUICK_ACTIONS_CONFIG
@@ -58,8 +71,7 @@ export function SettingsView() {
       setDefaultCorner(p.defaultCorner)
     })
     chrome.commands.getAll((commands) => {
-      const command = commands.find((c) => c.name === "open-chat")
-      setShortcut(command?.shortcut || null)
+      setShortcuts(Object.fromEntries(commands.map((c) => [c.name ?? "", c.shortcut ?? ""])))
     })
     getQuickActionsConfig().then(setQuickActions)
     return onQuickActionsConfigChanged(setQuickActions)
@@ -329,12 +341,20 @@ export function SettingsView() {
       <section className="flex flex-col gap-2">
         <Label className="flex items-center gap-1.5 text-sm">
           <Keyboard className="size-3.5" />
-          Keyboard shortcut
+          Keyboard shortcuts
         </Label>
+        {SHORTCUTS.map(({ command, label, description }) => (
+          <div key={command} className="flex items-center gap-3 rounded-md border px-2.5 py-2">
+            <div className="min-w-0 flex-1">
+              <p className="text-sm">{label}</p>
+              <p className="text-xs text-muted-foreground">{description}</p>
+            </div>
+            <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs">
+              {shortcuts[command] || "Not set"}
+            </span>
+          </div>
+        ))}
         <p className="text-xs text-muted-foreground">
-          {shortcut
-            ? `Currently ${shortcut} — opens ClickBuddy using the current selection, or a blank chat if nothing's selected.`
-            : "No shortcut is currently set."}{" "}
           Chrome only lets shortcuts be changed from its own settings page, not from here.
         </p>
         <Button
@@ -343,7 +363,7 @@ export function SettingsView() {
           className="w-fit"
           onClick={() => chrome.tabs.create({ url: "chrome://extensions/shortcuts" })}
         >
-          Change shortcut <ExternalLink className="size-3.5" />
+          Change shortcuts <ExternalLink className="size-3.5" />
         </Button>
       </section>
 
