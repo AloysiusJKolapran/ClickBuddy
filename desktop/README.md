@@ -3,9 +3,9 @@
 Copy text in any app, press **Ctrl+Shift+Space**, and ask your own AI about it. It answers through either:
 
 - **Google Gemini**, with your own API key, or
-- **Claude Code**, if it's installed and signed in on this PC.
+- **Claude Code**, if it's installed and signed in on this PC. This is only offered when you run ClickBuddy from source; the installer uses Gemini.
 
-## Run it
+## Run it from source
 
 You need [Node.js](https://nodejs.org/) 22.12 or later. The desktop app shares its chat view with the Chrome extension, so both folders need their packages:
 
@@ -34,6 +34,12 @@ If another app already uses Ctrl+Shift+Space, ClickBuddy tries Ctrl+Alt+Space, t
 - `electron/claude-code.ts`: the exact options Claude Code runs with.
 - `electron/preload.cjs`: everything the window is allowed to ask the app for.
 
-## Before sharing it with other people
+## Build the installer
 
-It isn't packaged or signed, so Windows and company security software may warn about it. Check [Anthropic's terms](https://code.claude.com/docs/en/legal-and-compliance) too: they say apps built for others should use API keys rather than Claude sign-ins.
+```bash
+npm run installer
+```
+
+This makes `release/ClickBuddy-Setup.exe`. It isn't signed, so Windows and company security software may warn about it.
+
+The installer leaves Claude Code out because [Anthropic's terms](https://code.claude.com/docs/en/legal-and-compliance) say apps built for others should use API keys rather than Claude sign-ins.

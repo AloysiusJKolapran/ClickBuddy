@@ -49,7 +49,7 @@ ClickBuddy isn't on the Chrome Web Store yet — you run it from source, which t
 You'll need [Node.js](https://nodejs.org/) 18 or later installed.
 
 ```bash
-git clone https://github.com/aloysiusj-oss/ClickBuddy.git
+git clone https://github.com/AloysiusJKolapran/ClickBuddy.git
 cd ClickBuddy/extension
 npm install
 npm run build
@@ -84,6 +84,10 @@ npm run dev     # Vite + CRXJS dev server with hot reload
 npm run build   # production build into dist/
 npm run lint    # oxlint
 ```
+
+## Website
+
+The website is plain HTML, CSS and JavaScript in `docs/`, ready for GitHub Pages. Its download buttons point to `ClickBuddy-Setup.exe` and `ClickBuddy-Chrome.zip` on this repo's latest release, so each release needs both files under those names.
 
 ## Privacy & permissions
 

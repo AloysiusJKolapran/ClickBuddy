@@ -29,7 +29,7 @@ export function SettingsView({
             <ArrowLeft />
           </Button>
         )}
-        <h1 className="px-1 text-sm font-medium">Which AI should answer?</h1>
+        <h1 className="px-1 text-sm font-medium">{status.hasClaudeCode ? "Which AI should answer?" : "Connect Google Gemini"}</h1>
       </header>
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 text-sm">
         <Choice
@@ -39,17 +39,18 @@ export function SettingsView({
         >
           <GeminiKey status={status} onChange={onChange} />
         </Choice>
-        <Choice
-          title="Claude Code on this PC"
-          isSelected={status.service === "anthropic" && status.hasClaudeCode}
-          onSelect={status.hasClaudeCode ? () => choose("anthropic") : undefined}
-        >
-          <p className="text-muted-foreground">
-            {status.hasClaudeCode
-              ? "Uses the Claude account you're signed in to, and counts towards its limits. Your text goes to Anthropic."
-              : "Claude Code wasn't found on this PC."}
-          </p>
-        </Choice>
+        {status.hasClaudeCode && (
+          <Choice
+            title="Claude Code on this PC"
+            isSelected={status.service === "anthropic"}
+            onSelect={() => choose("anthropic")}
+          >
+            <p className="text-muted-foreground">
+              Uses the Claude account you're signed in to, and counts towards its limits. Your text
+              goes to Anthropic.
+            </p>
+          </Choice>
+        )}
         <p className="text-xs text-muted-foreground">
           Text is sent only when you pick an action or send a message, and only to the AI selected
           here. The makers of ClickBuddy never receive it. Your key and chats are saved encrypted on

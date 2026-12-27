@@ -8,7 +8,8 @@
   "main": "build/main.js",
   "scripts": {
     "build": "tsc --noEmit && vite build && vite build --config vite.node.config.ts",
-    "start": "npm run build && electron ."
+    "start": "npm run build && electron .",
+    "installer": "npm run build && electron-builder --win nsis --x64"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
@@ -17,6 +18,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.4.0",
     "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "tailwindcss": "^4.3.5",
@@ -25,5 +27,30 @@
   },
   "dependencies": {
     "lucide-react": "^1.96.0"
+  },
+  "author": "ClickBuddy",
+  "build": {
+    "appId": "app.clickbuddy.desktop",
+    "productName": "ClickBuddy",
+    "files": [
+      "build/**",
+      "package.json"
+    ],
+    "directories": {
+      "output": "release",
+      "buildResources": "none"
+    },
+    "publish": null,
+    "win": {
+      "icon": "../extension/branding/brand-512.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "ClickBuddy-Setup.exe"
+    },
+    "electronLanguages": [
+      "en-US"
+    ]
   }
 }

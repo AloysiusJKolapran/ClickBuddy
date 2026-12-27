@@ -7,6 +7,7 @@ import os from "node:os"
 import path from "node:path"
 import { createInterface } from "node:readline"
 import type { GenerateEvent, GenerateRequest } from "../src/messaging"
+import { app } from "electron"
 import { HOME_DIR } from "./paths"
 
 const SILENCE_MS = 60_000
@@ -35,6 +36,9 @@ const ARGS = [
 ]
 
 export function findClaudeCode(): string | undefined {
+  // Only when run from source, for one's own use: Anthropic asks apps made for
+  // other people to use API keys, not their users' Claude sign-ins.
+  if (app.isPackaged) return undefined
   return [path.join(os.homedir(), ".local", "bin"), ...(process.env.PATH ?? "").split(path.delimiter)]
     .filter(Boolean)
     .map((dir) => path.join(dir, "claude.exe"))
