@@ -9,7 +9,7 @@ import { PROVIDERS, type ProviderId } from "@/lib/types"
 export type ProviderMap<T> = Partial<Record<ProviderId, T>>
 
 export function connectedProviders(settings: ProviderSettings): ProviderMap<boolean> {
-  return Object.fromEntries(PROVIDERS.map((p) => [p.id, Boolean(settings[p.id]?.apiKey)]))
+  return Object.fromEntries(PROVIDERS.map((p) => [p.id, settings[p.id] !== undefined]))
 }
 
 /** Which providers have a key, and their chosen models — kept live, so saving

@@ -31,7 +31,7 @@ There's also a [Windows desktop app](desktop/README.md) that works on text copie
 
 **Bring your own key (BYOK)**
 - Connect ChatGPT, Claude, and/or Gemini with your own API key — ClickBuddy calls each provider's official API directly from your browser.
-- Keys are stored only in your browser's local extension storage and are never sent anywhere except the provider you're using.
+- Keys are stored only in ClickBuddy's own storage in your browser, which websites can't read, and are never sent anywhere except the provider you're using.
 - Automatically fetches your account's real available models and falls back to another model in your chain if one is overloaded or temporarily unavailable.
 
 **Make it yours**
@@ -94,6 +94,7 @@ The website is plain HTML, CSS and JavaScript in `docs/`, ready for GitHub Pages
 ClickBuddy only requests what it needs to work:
 
 - **storage** — to save your API keys, preferences, and conversation history locally.
+- **unlimitedStorage** — so the browser doesn't clear your saved API keys if the disk fills up.
 - **activeTab** / **tabs** — so the popup's recent-chats list can find and switch to a tab you already chatted on.
 - **scripting** — to open ClickBuddy in a tab that was already open before you installed or updated it, only when you ask for it there.
 - **contextMenus** — for the right-click menu entry.

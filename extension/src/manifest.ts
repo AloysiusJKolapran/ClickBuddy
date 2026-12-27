@@ -4,7 +4,7 @@ export default defineManifest({
   manifest_version: 3,
   name: "ClickBuddy — AI Reading & Writing Assistant",
   short_name: "ClickBuddy",
-  version: "0.2.0",
+  version: "0.2.1",
   description:
     "Highlight text anywhere to summarize, explain, or chat with ChatGPT, Claude, or Gemini.",
   // The store asks for 16px of empty space around the 128px icon.
@@ -59,7 +59,9 @@ export default defineManifest({
   // other tabs' URLs, which activeTab alone (only the active tab) can't do.
   // "scripting" (with activeTab) reaches tabs opened before ClickBuddy was
   // installed or updated; "contextMenus" adds the right-click entry.
-  permissions: ["storage", "activeTab", "tabs", "scripting", "contextMenus"],
+  // "unlimitedStorage" keeps Chrome from clearing saved API keys when the
+  // disk fills up (see lib/api-keys.ts).
+  permissions: ["storage", "unlimitedStorage", "activeTab", "tabs", "scripting", "contextMenus"],
   host_permissions: [
     "https://api.openai.com/*",
     "https://api.anthropic.com/*",

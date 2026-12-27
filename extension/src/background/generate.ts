@@ -1,6 +1,7 @@
+import { getApiKey } from "@/lib/api-keys"
 import type { GenerateEvent, GenerateRequest } from "@/lib/messaging"
 import { isRetryableOnAnotherModel, streamWithProvider } from "@/lib/provider-api"
-import { getModelChain, getProviderConfig, promoteEffectiveModel } from "@/lib/settings"
+import { getModelChain, promoteEffectiveModel, removeProviderConfig } from "@/lib/settings"
 
 const MAX_ATTEMPTS = 10
 
@@ -38,8 +39,10 @@ async function generate(
   emit: (event: GenerateEvent) => void,
   cancelled: AbortSignal
 ) {
-  const config = await getProviderConfig(request.provider)
-  if (!config?.apiKey) {
+  const apiKey = await getApiKey(request.provider)
+  if (!apiKey) {
+    // So the chat offers to connect it again instead of failing every time.
+    await removeProviderConfig(request.provider)
     emit({ type: "error", error: "No API key saved for this provider yet." })
     return
   }
@@ -65,7 +68,7 @@ async function generate(
     try {
       const { truncated } = await streamWithProvider({
         ...request,
-        apiKey: config.apiKey,
+        apiKey,
         model,
         signal: attempt.signal,
         onActivity: () => {

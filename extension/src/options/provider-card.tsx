@@ -3,7 +3,8 @@ import { Check, ExternalLink, Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { getProviderConfig, setProviderConfig } from "@/lib/settings"
+import { deleteApiKey, getApiKey, saveApiKey } from "@/lib/api-keys"
+import { getProviderConfig, removeProviderConfig, setProviderConfig } from "@/lib/settings"
 import { listModels, type ModelOption } from "@/lib/provider-api"
 import type { ProviderInfo } from "@/lib/types"
 
@@ -20,20 +21,21 @@ export function ProviderCard({ provider }: { provider: ProviderInfo }) {
   // in the background (silently — a since-expired key here shouldn't block
   // the page, the user will see the error next time they hit Save anyway).
   useEffect(() => {
-    getProviderConfig(provider.id).then((config) => {
-      if (!config) return
-      setApiKey(config.apiKey)
-      setSelectedModel(config.model ?? "")
-      listModels(provider.id, config.apiKey)
-        .then(setModels)
-        .catch(() => {})
-    })
+    async function restore() {
+      const savedKey = await getApiKey(provider.id)
+      if (!savedKey) return
+      setApiKey(savedKey)
+      setSelectedModel((await getProviderConfig(provider.id))?.model ?? "")
+      setModels(await listModels(provider.id, savedKey))
+    }
+    restore().catch(() => {})
   }, [provider.id])
 
   async function handleSaveAndFetch() {
     const trimmed = apiKey.trim()
     if (!trimmed) {
-      await setProviderConfig(provider.id, { apiKey: "" })
+      await deleteApiKey(provider.id)
+      await removeProviderConfig(provider.id)
       setModels([])
       setSelectedModel("")
       setStatus("idle")
@@ -49,8 +51,8 @@ export function ProviderCard({ provider }: { provider: ProviderInfo }) {
         ? selectedModel
         : (fetched[0]?.id ?? "")
       setSelectedModel(nextModel)
+      await saveApiKey(provider.id, trimmed)
       await setProviderConfig(provider.id, {
-        apiKey: trimmed,
         model: nextModel || undefined,
         modelChain: fetched.map((m) => m.id),
       })
@@ -66,7 +68,6 @@ export function ProviderCard({ provider }: { provider: ProviderInfo }) {
     setSelectedModel(modelId)
     if (apiKey.trim()) {
       await setProviderConfig(provider.id, {
-        apiKey: apiKey.trim(),
         model: modelId,
         modelChain: models.map((m) => m.id),
       })

@@ -75,6 +75,7 @@ The 128 × 128 icon is inside the package.
 | Permission | Reason |
 |---|---|
 | `storage` | Saves the user's API keys, settings and recent chats in their own browser. |
+| `unlimitedStorage` | Stops the browser from clearing the user's saved API keys when the disk fills up. |
 | `activeTab` | Opens ClickBuddy on the current tab when the user clicks the toolbar icon, uses the shortcut or picks the right-click menu item. |
 | `tabs` | Reopens a saved chat on the page it came from. ClickBuddy compares the chat's address with open tabs and switches to the matching one. Tab addresses are not sent anywhere. |
 | `scripting` | Opens ClickBuddy in tabs that were already open when it was installed or updated, only when the user asks for it there. |

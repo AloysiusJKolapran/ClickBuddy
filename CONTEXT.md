@@ -4,7 +4,7 @@ Everything needed to continue ClickBuddy, or rebuild it from scratch: what it is
 
 This repository is public. Never put API keys, email addresses or other private details here.
 
-**Last updated:** 27 December 2026 (extension 0.2.0, Windows app 0.1.0, release `v0.2.0`)
+**Last updated:** 27 December 2026 (extension 0.2.1, Windows app 0.1.0, release `v0.2.1`)
 
 ## 1. What ClickBuddy is
 
@@ -28,7 +28,7 @@ An AI helper that works on text you already have in front of you. Select or copy
 1. **Nothing reaches ClickBuddy's makers.** No server, account, analytics or error reporting. Text goes from the user's computer to the AI provider they chose, and nowhere else.
 2. **Nothing is sent until the user acts:** picking an action, sending a message, or saving a key. The one exception is that opening the extension's key settings with a key saved contacts that provider to refresh its model list.
 3. **Password fields are never read.** The Windows app also skips text that a password manager marks as secret.
-4. **API keys stay out of web pages.** A website must never be able to read them, and only the background worker sends them to a provider. (See the known issue about the floating chat in section 10.) In the Windows app the window never receives the saved key.
+4. **API keys stay out of web pages.** In the extension they sit in its own database, which only the background worker and the key settings page open. Scripts on web pages can't. In the Windows app the window never receives the saved key.
 5. **AI replies are untrusted.** They are sanitized before display, and never run.
 6. **The installed Windows app never offers Claude Code.** Anthropic's terms say apps built for other people should use API keys, not Claude sign-ins.
 7. **Never overwrite text the user didn't select.** Insert checks that the original text is still there first.
@@ -65,7 +65,7 @@ Newest last. "User" means the project owner asked for or chose it. The rest were
 | Three configurable actions plus a fixed "Ask a question" | A short menu, and there is always a way to type freely. |
 | Close files the chat under Home; Minimize keeps it open | Closing means "start fresh here", not "delete". |
 | Chats are stored separately, by tab and page | One shared entry was slow, and two tabs on the same page overwrote each other. |
-| Keys use `storage.local`, not `storage.sync` | They must not travel through the Google account. |
+| Keys sit in the extension's own database (IndexedDB), not `chrome.storage` | **User** approved the fix on 27 December 2026. Scripts on web pages can read `storage.local` and are sent every change to it. It replaced keeping keys in `storage.local`. They were never in `storage.sync`, so they don't travel through the Google account. |
 | `Ctrl+Shift+9` opens a small window from any app | **User** wanted it "openable across the system". Chrome only suggests Ctrl+Shift+0–9 for global shortcuts and can't see selections in other apps. |
 
 ### Windows app
@@ -112,6 +112,7 @@ Newest last. "User" means the project owner asked for or chose it. The rest were
 | `src/content/insert-text.ts` | Puts a reply back into the page |
 | `src/components/chat/` | Message list and composer, shared with Home and the Windows app |
 | `src/hooks/use-chat.ts` | One conversation: send, stream, stop, retry |
+| `src/lib/api-keys.ts` | Saves and reads API keys. Never import it from `src/content`. |
 | `src/lib/provider-api.ts` | All provider calls and model lists, shared with the Windows app |
 | `src/lib/quick-actions.ts` | Action wording and menu settings |
 | `src/lib/page-chats.ts` | Saved chats |
@@ -122,7 +123,7 @@ Newest last. "User" means the project owner asked for or chose it. The rest were
 
 ### Manifest
 
-- **Permissions:** `storage`, `activeTab`, `tabs`, `scripting`, `contextMenus`.
+- **Permissions:** `storage`, `unlimitedStorage` (so saved keys aren't cleared when the disk is full), `activeTab`, `tabs`, `scripting`, `contextMenus`.
 - **Hosts:** `api.openai.com`, `api.anthropic.com`, `generativelanguage.googleapis.com`.
 - **Content script:** `<all_urls>`, all frames, `match_origin_as_fallback`, at `document_idle`.
 - **Shortcuts:** `Ctrl+Shift+K` opens on the page; `Ctrl+Shift+9` is global. On Mac, Command replaces Ctrl.
@@ -189,11 +190,13 @@ Uses `document.execCommand("insertText")`. It is deprecated, but it is the only 
 
 | Key | Holds |
 |---|---|
-| `clickbuddy:providerSettings` | Keys, chosen model, model list |
+| `clickbuddy:providerSettings` | Each connected provider's chosen model and model list, without its key |
 | `clickbuddy:providerLastUsed` | Which provider to open with |
 | `clickbuddy:quickActions` | Menu and custom actions |
 | `clickbuddy:preferences` | Theme, display name, starting corner |
 | `clickbuddy:chat:<id>` | One chat each, 60 at most, oldest removed first |
+
+API keys are in the IndexedDB database `clickbuddy`, store `apiKeys`, one per provider id. Keys saved by 0.2.0 or earlier are moved there when the worker starts. If a key goes missing, that provider is marked as not connected, so the chat asks for it again.
 
 Chat ids are `<tabId>::<origin+path>`, `archived:…` or `standalone:…`. `clickbuddy:pageChats` is the old format and is migrated on start. Text for the small window passes through `storage.session`, so it never appears in a web address.
 
@@ -270,8 +273,8 @@ This makes `desktop/release/ClickBuddy-Setup.exe`.
 
 **To publish a release**
 
-1. Raise the version in `extension/src/manifest.ts` and `desktop/package.json`.
-2. Build both parts.
+1. Raise the version of each part that changed, in `extension/src/manifest.ts` or `desktop/package.json`.
+2. Build the parts that changed. If the Windows app hasn't changed, reuse the last installer. (0.2.1 has the same one as 0.2.0.)
 3. Copy `extension/dist` to a folder named `ClickBuddy-Chrome` and zip that folder as `ClickBuddy-Chrome.zip`. The website's steps rely on the folder name.
 4. Create a GitHub release with exactly these two files: `ClickBuddy-Setup.exe` and `ClickBuddy-Chrome.zip`.
 5. Download both from the website and try them.
@@ -304,12 +307,13 @@ If the code is available, clone it and follow section 8. If only this file survi
 - Insert replaces the right text, and Ctrl+Z undoes it.
 - Stop, Try again and model fallback work.
 - Two tabs on the same page keep separate chats.
+- After saving a key, a script on a web page finds it neither in `chrome.storage` nor in its change events.
 - The only network requests go to the chosen provider.
 - The Windows app reaches only Google, and its files aren't readable as text.
 
 ## 10. Current state
 
-**Working and checked:** the extension's main actions in a test Chrome with simulated replies, the packaged Windows app opening, and the website at the widths in section 6.
+**Working and checked:** the extension's main actions and API key storage, including moving old keys, in a test Chrome with simulated replies, the packaged Windows app opening, and the website at the widths in section 6.
 
 **Not tested yet**
 
@@ -320,11 +324,9 @@ If the code is available, clone it and follow section 8. If only this file survi
 
 **Known issues**
 
-- The floating chat loads the full provider settings, keys included, just to see which providers are connected. Chrome keeps that script separate from the website's own code, so the site can't read them, but the worker should send only the connection status and model names. See `use-providers.ts` and `sidebar.tsx`.
 - Previews in the saved chat lists show raw `**` around bold words.
 - The installer isn't signed, so Windows may warn about it.
-- Neither part updates itself. People have to download new versions.
-- The published `ClickBuddy-Chrome.zip` has the older 128 px icon. Nothing else differs.
+- Neither part updates itself. People have to download new versions. For the extension, they must replace the files in the same folder and click Reload. Chrome ties a hand-loaded extension's data to its folder, so a new folder starts without their keys and chats.
 - There is no automated test suite. Earlier checks used throwaway scripts that aren't in the repository.
 - The repository has no licence, so others have no stated right to reuse the code.
 

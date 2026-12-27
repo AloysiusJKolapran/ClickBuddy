@@ -1,7 +1,8 @@
 import { PROVIDERS, type ProviderId } from "@/lib/types"
 
+/** One connected provider. Its API key is kept apart, in api-keys.ts, because
+ * scripts on web pages can read everything here. */
 export interface ProviderConfig {
-  apiKey: string
   /** Model id chosen from that provider's live model list; falls back to a default if unset. */
   model?: string
   /** The full fetched model list, in preferred order — used to fall back to another model when the chosen one is overloaded. */
@@ -10,8 +11,6 @@ export interface ProviderConfig {
 
 export type ProviderSettings = Partial<Record<ProviderId, ProviderConfig>>
 
-// chrome.storage.local (not .sync) so keys never leave this device via
-// Chrome's account sync.
 const STORAGE_KEY = "clickbuddy:providerSettings"
 const PROVIDER_LAST_USED_KEY = "clickbuddy:providerLastUsed"
 
@@ -61,20 +60,18 @@ export async function setProviderConfig(
   provider: ProviderId,
   config: ProviderConfig
 ): Promise<void> {
-  const settings = await getProviderSettings()
-  const next: ProviderSettings = { ...settings }
-  if (config.apiKey.trim()) {
-    next[provider] = {
-      apiKey: config.apiKey.trim(),
-      model: config.model,
-      modelChain: config.modelChain,
-    }
-  } else {
-    delete next[provider]
-  }
-  return new Promise((resolve) => {
-    chrome.storage.local.set({ [STORAGE_KEY]: next }, () => resolve())
-  })
+  await replaceProviderSettings({ ...(await getProviderSettings()), [provider]: config })
+}
+
+/** Marks a provider as no longer connected. */
+export async function removeProviderConfig(provider: ProviderId): Promise<void> {
+  const settings = { ...(await getProviderSettings()) }
+  delete settings[provider]
+  await replaceProviderSettings(settings)
+}
+
+export async function replaceProviderSettings(settings: ProviderSettings): Promise<void> {
+  await chrome.storage.local.set({ [STORAGE_KEY]: settings })
 }
 
 /** Notifies `callback` whenever saved provider settings change (e.g. saved from the options page while a sidebar is open). */

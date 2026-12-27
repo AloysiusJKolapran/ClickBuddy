@@ -13,9 +13,8 @@ export function App() {
       </div>
       <p className="text-sm text-muted-foreground">
         ClickBuddy calls each provider's official API directly from your browser using
-        the key you add below — keys are stored only in this browser profile (
-        <code className="text-xs">chrome.storage.local</code>) and are never sent
-        anywhere except that provider. Saving a key loads that account's actual
+        the key you add below. Keys are stored only in this browser profile, where
+        websites can't read them, and are never sent anywhere except that provider. Saving a key loads that account's actual
         available models, so you're never stuck with one that's been renamed or
         retired.
       </p>

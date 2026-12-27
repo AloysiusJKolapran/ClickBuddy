@@ -1,4 +1,5 @@
 import { handleGeneratePort } from "@/background/generate"
+import { migrateLegacyKeys } from "@/lib/api-keys"
 import { openCompanion } from "@/lib/companion"
 import { GENERATE_PORT, type BackgroundMessage, type ContentMessage, type OpenAskReply } from "@/lib/messaging"
 import { migrateLegacyChats } from "@/lib/page-chats"
@@ -6,6 +7,7 @@ import { migrateLegacyChats } from "@/lib/page-chats"
 const MENU_ID = "clickbuddy-ask"
 
 void migrateLegacyChats()
+void migrateLegacyKeys()
 
 chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.removeAll(() => {
