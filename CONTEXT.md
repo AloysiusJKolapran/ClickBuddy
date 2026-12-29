@@ -4,7 +4,7 @@ Everything needed to continue ClickBuddy, or rebuild it from scratch: what it is
 
 This repository is public. Never put API keys, email addresses or other private details here.
 
-**Last updated:** 27 December 2026 (extension 0.2.1, Windows app 0.1.0, release `v0.2.1`)
+**Last updated:** 29 December 2026 (extension 0.2.1, Windows app 0.1.0, release `v0.2.1`)
 
 ## 1. What ClickBuddy is
 
@@ -260,6 +260,8 @@ cd extension; npm install; npm run build
 ```
 
 This makes `extension/dist`. Load it at `chrome://extensions` with Developer mode on, using **Load unpacked**. `npm run lint` checks the code.
+
+**After every build, click Reload on ClickBuddy at `chrome://extensions`, then refresh open tabs.** A build renames the script files. Until Reload, Chrome looks for the old names, so the button beside selected text silently stops appearing. This happened on 27 December 2026, when 0.2.1 was built while Chrome was still running 0.2.0. A test in a separate Chrome confirmed both the cause and the fix.
 
 ```powershell
 cd desktop; npm install; npm start
